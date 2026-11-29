@@ -1,8 +1,13 @@
 name: deploy-azure
-# النشر على Azure App Service (بيئة التجربة). يُشغَّل يدوياً بعد نجاح البناء والاختبار.
+# النشر على Azure App Service (بيئة التجربة).
 # يدخل إلى Azure بهوية OIDC بلا أسرار: متغيرات المستودع AZURE_CLIENT_ID وAZURE_TENANT_ID وAZURE_SUBSCRIPTION_ID وAZURE_WEBAPP_NAME.
+# يعمل تلقائياً بعد نجاح البناء والاختبار على الفرع main، ويمكن تشغيله يدوياً.
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: [build-and-test]
+    types: [completed]
+    branches: [main]
 
 concurrency:
   group: deploy-azure
@@ -13,23 +18,32 @@ jobs:
     name: نشر بيئة التجربة
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # معرّفات هوية النشر ليست أسراراً (OIDC)، فتُكتب هنا ويمكن تجاوزها بمتغيرات المستودع.
+    env:
+      AZURE_WEBAPP_NAME: ${{ vars.AZURE_WEBAPP_NAME || 'gacpms-demo-2026' }}
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID || '7e6e9aa7-d9c3-4d56-8943-fd6c7aaabd5a' }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID || '9dbf69c1-3a24-4050-92a2-0f9adddd3ae3' }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID || '8fabe595-61b6-4d8a-9290-48191949c6cd' }}
     permissions:
       id-token: write
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - name: Check settings
         env:
-          APP: ${{ vars.AZURE_WEBAPP_NAME }}
-          CLIENT: ${{ vars.AZURE_CLIENT_ID }}
+          APP: ${{ env.AZURE_WEBAPP_NAME }}
+          CLIENT: ${{ env.AZURE_CLIENT_ID }}
         run: |
           [ -n "$APP" ] || { echo "::error title=settings::AZURE_WEBAPP_NAME variable is not set"; exit 1; }
           [ -n "$CLIENT" ] || { echo "::error title=settings::AZURE_CLIENT_ID variable is not set"; exit 1; }
       - uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -47,13 +61,13 @@ jobs:
       - id: deploy
         uses: azure/webapps-deploy@v3
         with:
-          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          app-name: ${{ env.AZURE_WEBAPP_NAME }}
           package: publish
       - name: Check the deployed site
         env:
           # العنوان الفعلي من أداة النشر: التطبيقات الجديدة في Azure قد تأخذ عنواناً فريداً فيه لاحقة ومنطقة.
           DEPLOYED_URL: ${{ steps.deploy.outputs.webapp-url }}
-          APP: ${{ vars.AZURE_WEBAPP_NAME }}
+          APP: ${{ env.AZURE_WEBAPP_NAME }}
         run: |
           URL="${DEPLOYED_URL:-https://$APP.azurewebsites.net}"; URL="${URL%/}"
           echo "::notice title=url::$URL"
