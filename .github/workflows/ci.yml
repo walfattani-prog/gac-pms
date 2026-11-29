@@ -59,3 +59,71 @@ jobs:
         if: failure()
         shell: bash
         run: grep -E "Failed |Error Message|Assert|Exception|error" -A4 test.log | head -80 | while IFS= read -r l; do echo "::error title=test::${l:0:900}"; done
+
+  web:
+    name: الواجهة والخادم معاً (اختبار شامل في المتصفح)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    env:
+      SA_PASSWORD: Ci_Only_Passw0rd!
+      ConnectionStrings__Default: Server=localhost,1433;Database=GacPmsE2e;User Id=sa;Password=Ci_Only_Passw0rd!;TrustServerCertificate=True
+      Jwt__Key: ci-only-e2e-signing-key-not-used-anywhere-else-0123456789
+      Seed__AdminEmail: admin@e2e.test
+      Seed__AdminPassword: E2e-Admin-Passw0rd
+      Seed__Demo: "true"
+      Seed__DemoPassword: Demo-Passw0rd
+      Jobs__Enabled: "false"
+      E2E_URL: http://localhost:5080
+      E2E_ADMIN_EMAIL: admin@e2e.test
+      E2E_ADMIN_PASSWORD: E2e-Admin-Passw0rd
+      E2E_DEMO_PASSWORD: Demo-Passw0rd
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Ci_Only_Passw0rd!
+        ports:
+          - 1433:1433
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install sqlcmd and create an empty database
+        run: |
+          curl -sSL https://github.com/microsoft/go-sqlcmd/releases/download/v1.8.2/sqlcmd-linux-amd64.tar.bz2 | tar -xj -C /tmp sqlcmd
+          sudo mv /tmp/sqlcmd /usr/local/bin/sqlcmd
+          for i in $(seq 1 40); do SQLCMDPASSWORD="$SA_PASSWORD" sqlcmd -S localhost -U sa -C -Q "SELECT 1" && break; sleep 3; done
+          SQLCMDPASSWORD="$SA_PASSWORD" sqlcmd -S localhost -U sa -C -b -Q "CREATE DATABASE GacPmsE2e"
+      - name: Build the interface into the server
+        run: |
+          cd web && npm ci && npx ng build && cd ..
+          mkdir -p server/Gac.Pms.Api/wwwroot && cp -r web/dist/web/browser/* server/Gac.Pms.Api/wwwroot/
+      - name: Start the server
+        run: |
+          dotnet run --project server/Gac.Pms.Api -c Release --urls http://localhost:5080 > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:5080/api/health && exit 0; sleep 3; done
+          echo "::error title=server::did not start"; tail -50 server.log; exit 1
+      - name: End-to-end test in the browser
+        run: |
+          cd web && npx playwright install --with-deps chromium
+          timeout 400 node tools/e2e.mjs
+      - name: Server log on failure
+        if: failure()
+        run: tail -80 server.log | while IFS= read -r l; do echo "::error title=server::${l:0:900}"; done
+      - name: Publish screenshots to the ci-shots branch
+        if: always()
+        run: |
+          cd web/shots 2>/dev/null || exit 0
+          git init -q && git checkout -q -b ci-shots
+          git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add . && git commit -qm "screenshots ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-shots

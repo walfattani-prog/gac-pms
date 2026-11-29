@@ -1,0 +1,74 @@
+import { Component, effect, inject, signal } from '@angular/core';
+import { Api } from '../core/api';
+import { STATE_BADGE, State, fmtDate } from '../core/state';
+
+@Component({
+  selector: 'app-home',
+  template: `
+<section>
+  <div class="page-head">
+    <div>
+      <h1>مرحباً {{ s.boot()?.employee?.fullName ?? s.me()?.displayName }}</h1>
+      <p class="sub">{{ s.cycle()?.name }} — مرحلة تخطيط الأداء: يتفق الموظف ومديره على الأهداف أو معايير الأداء، والجدارات، وخطة التطوير الفردية.</p>
+    </div>
+  </div>
+
+  @if (s.me()?.employeeId) {
+    <article class="card">
+      <header><h2>سجل تخطيط أدائي</h2></header>
+      @if (mine() === undefined) { <p class="muted">جارٍ التحميل…</p> }
+      @else if (mine() === null) {
+        <p class="muted">لست مشمولاً في هذه الدورة، أو لم تُطلق الدورة بعد.</p>
+      } @else {
+        <div class="weights">
+          <span class="badge {{ badge(mine()!.state) }}">{{ s.stateName(mine()!.state) }}</span>
+          @if (mine()!.due) { <span class="muted">آخر موعد: {{ date(mine()!.due) }}</span> }
+          <span class="grow"></span>
+          <button class="btn primary" (click)="s.go('plan', mine()!.id)">فتح النموذج</button>
+        </div>
+      }
+    </article>
+  }
+
+  @if (team().direct.length || team().nextLevel.length) {
+    <div class="tiles">
+      <div class="tile"><span class="tile-value">{{ team().direct.length }}</span><span class="tile-label">موظفون أنا مديرهم المباشر</span></div>
+      <div class="tile"><span class="tile-value gold">{{ waiting() }}</span><span class="tile-label">بانتظار مراجعتي</span></div>
+      <div class="tile"><span class="tile-value green">{{ approved() }}</span><span class="tile-label">تخطيط معتمد</span></div>
+      <div class="tile"><span class="tile-value">{{ team().nextLevel.length }}</span><span class="tile-label">في المستوى التالي (اطلاع)</span></div>
+    </div>
+    <div><button class="btn" (click)="s.go('team')">عرض الفريق</button></div>
+  }
+
+  @if (!s.me()?.employeeId) {
+    <p class="note">هذا الحساب غير مرتبط بملف وظيفي، فيعمل بأدواره الإدارية فقط.</p>
+  }
+</section>`,
+})
+export class HomePage {
+  readonly s = inject(State);
+  private api = inject(Api);
+  readonly mine = signal<{ id: number; state: string; due: string | null } | null | undefined>(undefined);
+  readonly team = signal<{ direct: { state: string }[]; nextLevel: { state: string }[] }>({ direct: [], nextLevel: [] });
+  readonly date = fmtDate;
+  badge(st: string) { return STATE_BADGE[st] ?? ''; }
+  waiting() { return this.team().direct.filter(r => r.state === 'awaiting_manager').length; }
+  approved() { return this.team().direct.filter(r => r.state === 'approved').length; }
+
+  constructor() {
+    effect(() => {
+      const c = this.s.cycleId();
+      if (!c) return;
+      this.load(c).catch(e => this.s.fail(e));
+    });
+  }
+
+  private async load(c: number) {
+    const m = await this.api.get<{ id: number | null }>(`/api/planning/${c}/mine`);
+    if (m.id) {
+      const f = await this.api.get<{ record: { state: string }; planningClosesOn: string | null }>(`/api/planning/records/${m.id}`);
+      this.mine.set({ id: m.id, state: f.record.state, due: f.planningClosesOn });
+    } else this.mine.set(null);
+    this.team.set(await this.api.get(`/api/planning/${c}/team`));
+  }
+}

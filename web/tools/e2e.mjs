@@ -1,0 +1,130 @@
+// اختبار شامل في المتصفح على الخادم الحقيقي ببيانات تجريبية: يطلق الدورة، ثم يملأ موظف نموذج التخطيط من الواجهة
+// ويرسله، ويعتمده مشرفه، ويوافق عليه الموظف؛ ويلتقط صوراً للصفحات الرئيسية في مجلد shots.
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+
+const URL = process.env.E2E_URL ?? 'http://localhost:5080';
+const ADMIN = [process.env.E2E_ADMIN_EMAIL, process.env.E2E_ADMIN_PASSWORD];
+const DEMO = process.env.E2E_DEMO_PASSWORD;
+mkdirSync('shots', { recursive: true });
+const fail = (m) => { console.error('::error title=e2e::' + m); process.exit(1); };
+
+async function api(token, method, path, body) {
+  const r = await fetch(URL + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const t = await r.text();
+  if (!r.ok) fail(`${method} ${path} → ${r.status} ${t}`);
+  return t ? JSON.parse(t) : null;
+}
+const token = async (email, password) => (await api(null, 'POST', '/api/auth/login', { email, password })).token;
+
+// تهيئة: إطلاق دورة 2027
+const admin = await token(...ADMIN);
+const cycles = await api(admin, 'GET', '/api/cycles');
+const cycle = cycles.find(c => c.year === 2027);
+await api(admin, 'POST', `/api/cycles/${cycle.id}/sync`);
+await api(admin, 'POST', `/api/cycles/${cycle.id}/launch`);
+
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ locale: 'ar-SA', viewport: { width: 1360, height: 900 } });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+page.on('console', m => { if (m.type() === 'error' && !m.text().includes('fonts.g')) errors.push(m.text()); });
+const shot = (name) => page.screenshot({ path: `shots/${name}.png`, fullPage: true });
+
+async function login(email, password) {
+  await page.goto(URL + '/#/home');
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto(URL + '/#/home');
+  await page.getByLabel('البريد الإلكتروني').fill(email);
+  await page.getByLabel('كلمة المرور').fill(password);
+  await page.getByRole('button', { name: 'دخول' }).click();
+  await page.getByRole('navigation').waitFor();
+}
+const toast = async (text) => { await page.locator('.toast', { hasText: text }).waitFor({ timeout: 10000 }); };
+
+await page.goto(URL);
+await shot('01-login');
+
+// الموظف يملأ النموذج من الواجهة
+await login('t005@demo.gac', DEMO);
+await shot('02-home-employee');
+await page.getByRole('button', { name: 'فتح النموذج' }).click();
+await page.getByRole('heading', { name: /نموذج تخطيط الأداء/ }).waitFor();
+for (let i = 0; i < 4; i++) {
+  await page.getByRole('button', { name: 'إضافة هدف ذكي' }).click();
+  const g = page.locator('.goal-card.smart').nth(i);
+  await g.getByLabel('نص الهدف').fill(`رفع نسبة إنجاز طلبات التطوير ${i + 1}`);
+  await g.getByLabel('نوع المستهدف').selectOption({ label: 'نسبة' });
+  await g.getByLabel('القيمة المستهدفة').fill('90');
+  await g.getByLabel('اتجاه المؤشر').selectOption({ label: 'الأعلى أفضل' });
+  await g.getByLabel('معادلة القياس').fill('المنجز ÷ المستهدف');
+  await g.getByLabel('مصدر البيانات').fill('نظام إدارة الطلبات');
+  await g.getByLabel('الوزن %').fill('25');
+}
+await page.getByRole('button', { name: 'إضافة بند تطوير' }).click();
+const d = page.locator('.goal-card:not(.smart):not(.qual)').first();
+await d.getByLabel('الجدارة', { exact: true }).selectOption({ index: 1 });
+await d.getByLabel('العنصر').selectOption({ index: 1 });
+await d.getByLabel('الأولوية').selectOption({ label: 'عالية' });
+await d.getByLabel('الإتقان الحالي').selectOption({ index: 1 });
+await d.getByLabel('الإتقان المستهدف').selectOption({ index: 2 });
+await d.getByLabel('الربع المستهدف').selectOption({ index: 2 });
+await d.getByLabel('الهدف التطويري').fill('تحسين مهارة الإنصات الفعّال');
+await d.getByLabel('تدريب داخلي').check();
+await d.getByLabel('قراءة').check();
+await d.getByLabel('النشاط').fill('حضور برنامج التواصل الداخلي');
+await d.getByLabel('مقياس الإنجاز').fill('إكمال البرنامج بنجاح');
+await shot('03-plan-filled');
+await page.getByRole('button', { name: 'إرسال للمدير' }).click();
+await toast('أُرسلت الأهداف');
+const recordId = Number(page.url().split('/').pop());
+await shot('04-plan-submitted');
+
+// المشرف (المدير المباشر) يراجع ويعتمد
+await login('t003@demo.gac', DEMO);
+await page.getByRole('button', { name: 'فريقي' }).click();
+await page.getByRole('heading', { name: 'موظفوك المباشرون' }).waitFor();
+await shot('05-team');
+await page.goto(URL + '/#/plan/' + recordId);
+await page.getByRole('button', { name: 'اعتماد الأهداف' }).waitFor();
+await shot('06-manager-review');
+await page.getByRole('button', { name: 'اعتماد الأهداف' }).click();
+await toast('اعتُمدت الأهداف');
+
+// مدير المدير يطّلع ويبدي ملاحظة
+await login('t002@demo.gac', DEMO);
+await page.goto(URL + '/#/plan/' + recordId);
+await page.getByLabel(/ملاحظتك على أهداف الموظف/).fill('اربط الهدف الأول بمؤشر رضا المستفيدين.');
+await page.getByRole('button', { name: 'إرسال الملاحظة' }).click();
+await toast('أُرسلت الملاحظة');
+
+// الموظف يوافق
+await login('t005@demo.gac', DEMO);
+await page.goto(URL + '/#/plan/' + recordId);
+await page.getByRole('button', { name: /أوافق على الأهداف/ }).click();
+await toast('اعتُمد تخطيط أدائك');
+await shot('07-plan-approved');
+const f = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/records/${recordId}`);
+if (f.record.state !== 'approved') fail('expected approved, got ' + f.record.state);
+
+// صفحات الإدارة
+await login(...ADMIN);
+for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit']]) {
+  await page.goto(URL + '/#/' + p);
+  await page.waitForTimeout(800);
+  await shot(n);
+}
+await page.goto(URL + '/#/cycle');
+await page.getByRole('tab', { name: 'مصفوفة الجدارات' }).click();
+await shot('14-matrix');
+
+// النائب يرى لوحة الالتزام
+await login('d001@demo.gac', DEMO);
+await page.getByRole('button', { name: 'الالتزام بالتخطيط' }).click();
+await page.waitForTimeout(800);
+await shot('15-deputy-compliance');
+
+await browser.close();
+if (errors.length) fail('browser errors: ' + errors.join(' | '));
+console.log('e2e passed; record', recordId);
