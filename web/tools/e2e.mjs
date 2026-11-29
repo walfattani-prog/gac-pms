@@ -48,6 +48,7 @@ await shot('01-login');
 
 // الموظف يملأ النموذج من الواجهة
 await login('t005@demo.gac', DEMO);
+await page.getByRole('button', { name: 'فتح النموذج' }).waitFor();
 await shot('02-home-employee');
 await page.getByRole('button', { name: 'فتح النموذج' }).click();
 await page.getByRole('heading', { name: /نموذج تخطيط الأداء/ }).waitFor();
@@ -64,7 +65,7 @@ for (let i = 0; i < 4; i++) {
 }
 await page.getByRole('button', { name: 'إضافة بند تطوير' }).click();
 const d = page.locator('.goal-card:not(.smart):not(.qual)').first();
-await d.getByLabel('الجدارة', { exact: true }).selectOption({ index: 1 });
+await d.getByLabel(/^الجدارة/).selectOption({ index: 1 });
 await d.getByLabel('العنصر').selectOption({ index: 1 });
 await d.getByLabel('الأولوية').selectOption({ label: 'عالية' });
 await d.getByLabel('الإتقان الحالي').selectOption({ index: 1 });
