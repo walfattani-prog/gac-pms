@@ -1,0 +1,61 @@
+name: build-and-test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  server:
+    name: الخادم وقاعدة البيانات (ASP.NET Core + SQL Server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SA_PASSWORD: Ci_Only_Passw0rd!
+      ConnectionStrings__Default: Server=localhost,1433;Database=GacPms;User Id=sa;Password=Ci_Only_Passw0rd!;TrustServerCertificate=True
+      Jwt__Key: ci-only-signing-key-not-used-anywhere-else-0123456789
+      Seed__AdminEmail: admin@test.gac
+      Seed__AdminPassword: Ci-Admin-Passw0rd
+      Security__LoginPerMinute: "100000"
+      Jobs__Enabled: "false"
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: Ci_Only_Passw0rd!
+        ports:
+          - 1433:1433
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install sqlcmd
+        run: |
+          curl -sSL https://github.com/microsoft/go-sqlcmd/releases/download/v1.8.2/sqlcmd-linux-amd64.tar.bz2 | tar -xj -C /tmp sqlcmd
+          sudo mv /tmp/sqlcmd /usr/local/bin/sqlcmd
+      - name: Wait for SQL Server and create an empty database
+        run: |
+          for i in $(seq 1 40); do SQLCMDPASSWORD="$SA_PASSWORD" sqlcmd -S localhost -U sa -C -Q "SELECT 1" && break; sleep 3; done
+          SQLCMDPASSWORD="$SA_PASSWORD" sqlcmd -S localhost -U sa -C -b -Q "CREATE DATABASE GacPms"
+      - name: Schema and reference data apply cleanly
+        run: |
+          SQLCMDPASSWORD="$SA_PASSWORD" sqlcmd -S localhost -U sa -C -b -d GacPms -Q "CREATE DATABASE GacPmsCheck"
+          SQLCMDPASSWORD="$SA_PASSWORD" sqlcmd -S localhost -U sa -C -b -d GacPmsCheck -i db/schema.sql
+          SQLCMDPASSWORD="$SA_PASSWORD" sqlcmd -S localhost -U sa -C -b -d GacPmsCheck -i db/seed.sql
+      - name: Build server (warnings are errors)
+        run: dotnet build server/Gac.Pms.Tests -c Release -warnaserror 2>&1 | tee build.log; test ${PIPESTATUS[0]} -eq 0
+        shell: bash
+      - name: Report build errors
+        if: failure()
+        shell: bash
+        run: grep -E "error|warning" build.log | sort -u | head -60 | while IFS= read -r l; do echo "::error title=build::${l:0:900}"; done
+      - name: Integration tests against SQL Server
+        shell: bash
+        run: |
+          set -o pipefail
+          dotnet test server/Gac.Pms.Tests -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" 2>&1 | tee test.log
+      - name: Report test failures
+        if: failure()
+        shell: bash
+        run: grep -E "Failed |Error Message|Assert|Exception|error" -A4 test.log | head -80 | while IFS= read -r l; do echo "::error title=test::${l:0:900}"; done

@@ -1,0 +1,7 @@
+bin/
+obj/
+node_modules/
+dist/
+.angular/
+*.log
+server/Gac.Pms.Api/wwwroot/
