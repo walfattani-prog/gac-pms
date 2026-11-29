@@ -35,7 +35,7 @@ const shot = (name) => page.screenshot({ path: `shots/${name}.png`, fullPage: tr
 async function login(email, password) {
   await page.goto(URL + '/#/home');
   await page.evaluate(() => sessionStorage.clear());
-  await page.goto(URL + '/#/home');
+  await page.reload();
   await page.getByLabel('البريد الإلكتروني').fill(email);
   await page.getByLabel('كلمة المرور').fill(password);
   await page.getByRole('button', { name: 'دخول' }).click();
