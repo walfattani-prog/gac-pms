@@ -28,7 +28,11 @@
 | النوع | الاسم | القيمة |
 |---|---|---|
 | Variable | `AZURE_WEBAPP_NAME` | اسم تطبيق App Service |
-| Secret | `AZURE_WEBAPP_PUBLISH_PROFILE` | محتوى ملف Publish profile المنزَّل من صفحة التطبيق |
+| Variable | `AZURE_CLIENT_ID` | معرّف تطبيق النشر gac-pms-github-deploy في Entra ID |
+| Variable | `AZURE_TENANT_ID` | معرّف الدليل |
+| Variable | `AZURE_SUBSCRIPTION_ID` | معرّف الاشتراك |
+
+الدخول إلى Azure بهوية OIDC مربوطة بفرع main في هذا المستودع، وصلاحيتها Contributor على تطبيق App Service وحده؛ فلا يُخزَّن أي سر في GitHub.
 
 ## الحسابات التجريبية
 
