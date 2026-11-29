@@ -90,8 +90,8 @@ public static class Core
         {
             roots.Add(self);
             roots.AddRange(await db.QueryAsync<int>(
-                "SELECT FromEmployeeId FROM dbo.Delegations WHERE ToEmployeeId = @self AND IsCancelled = 0 AND CAST(SYSDATETIME() AS DATE) BETWEEN StartDate AND EndDate",
-                new { self }, tx));
+                "SELECT FromEmployeeId FROM dbo.Delegations WHERE ToEmployeeId = @self AND IsCancelled = 0 AND @today BETWEEN StartDate AND EndDate",
+                new { self, today = AppClock.Today.ToDateTime(TimeOnly.MinValue) }, tx));
         }
         var ids = new HashSet<int>();
         if (roots.Count > 0)
@@ -112,8 +112,8 @@ SELECT Id FROM t OPTION (MAXRECURSION 50)", new { roots }, tx));
         if (me.EmployeeId is not int self) return [];
         var list = new List<int> { self };
         list.AddRange(await db.QueryAsync<int>(
-            "SELECT FromEmployeeId FROM dbo.Delegations WHERE ToEmployeeId = @self AND IsCancelled = 0 AND CAST(SYSDATETIME() AS DATE) BETWEEN StartDate AND EndDate",
-            new { self }, tx));
+            "SELECT FromEmployeeId FROM dbo.Delegations WHERE ToEmployeeId = @self AND IsCancelled = 0 AND @today BETWEEN StartDate AND EndDate",
+            new { self, today = AppClock.Today.ToDateTime(TimeOnly.MinValue) }, tx));
         return list;
     }
 
