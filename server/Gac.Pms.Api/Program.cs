@@ -174,6 +174,8 @@ Import.Map(api);
 Cycles.Map(api);
 Planning.Map(api);
 Changes.Map(api);
+Midyear.Map(api);
+LowPerf.Map(api);
 Notify.Map(api);
 
 app.Map("/api/{**rest}", () => Results.NotFound(new { message = "المسار غير موجود." }));

@@ -361,10 +361,11 @@ SELECT k.Id, k.Code, k.Name, k.Kind, k.Unit, k.Target, k.Direction FROM dbo.Dept
  WHERE k.CycleId = @c AND k.IsActive = 1 AND k.ExecDeptId = e.ExecDeptId AND (k.DepartmentId IS NULL OR k.DepartmentId = e.DepartmentId) ORDER BY k.Kind, k.Code, k.Name;
 SELECT c.Id, c.Kind, c.[Text], c.CreatedAt, u.DisplayName AS Author, c.SeenAt FROM dbo.RecordComments c JOIN dbo.Users u ON u.Id = c.AuthorUserId WHERE c.CycleEmployeeId = @r ORDER BY c.Id;
 SELECT l.Id, l.Stage, l.Action, l.FromState, l.ToState, l.Note, l.At, ISNULL(u.DisplayName, N'النظام') AS Actor, b.FullName AS OnBehalfOf FROM dbo.WfLog l
- LEFT JOIN dbo.Users u ON u.Id = l.ActorUserId LEFT JOIN dbo.Employees b ON b.Id = l.OnBehalfOfEmployeeId WHERE l.CycleEmployeeId = @r ORDER BY l.Id;
+ LEFT JOIN dbo.Users u ON u.Id = l.ActorUserId LEFT JOIN dbo.Employees b ON b.Id = l.OnBehalfOfEmployeeId WHERE l.CycleEmployeeId = @r AND (l.Stage <> 'lowperf' OR @priv = 1) ORDER BY l.Id;
 SELECT ConsentDays FROM dbo.CycleSettings WHERE CycleId = @c;
 SELECT ClosesOn FROM dbo.CyclePhases WHERE CycleId = @c AND Code = 'planning';",
-            new { emp = r.EmployeeId, mgr = r.ManagerId, c = r.CycleId, l = r.LevelCode, r = r.Id });
+            new { emp = r.EmployeeId, mgr = r.ManagerId, c = r.CycleId, l = r.LevelCode, r = r.Id,
+                priv = !roles.Employee && (roles.Manager || roles.NextLevel || me.Has("specialist", "hr_exec", "admin")) ? 1 : 0 });
         var employee = await g.ReadSingleAsync();
         var level = await g.ReadSingleOrDefaultAsync<LevelRow>();
         var elements = await g.ReadAsync<ElementRow>();
@@ -401,6 +402,7 @@ SELECT ClosesOn FROM dbo.CyclePhases WHERE CycleId = @c AND Code = 'planning';",
             change = await Changes.Info(db, me, r, roles, level?.HasGoals == true),
             versions = await Changes.Versions(db, r.Id),
             checkIns = await Changes.CheckIns(db, r, roles),
+            midyear = await Midyear.Info(db, me, r, roles),
             can = new
             {
                 edit = editable,

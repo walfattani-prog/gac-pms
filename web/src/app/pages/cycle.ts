@@ -50,10 +50,11 @@ interface Config {
       <footer><button class="btn primary" (click)="saveSettings()" [disabled]="busy()">حفظ الإعدادات</button></footer>
     </article>
     <article class="card table-card">
-      <div class="table-wrap"><table><thead><tr><th>المرحلة</th><th>تُفتح</th><th>تُغلق</th><th>الطبيعة</th><th>الحالة</th></tr></thead>
+      <div class="table-wrap"><table><thead><tr><th>المرحلة</th><th>تُفتح</th><th>تُغلق</th><th>الطبيعة</th><th>الحالة</th><th></th></tr></thead>
         <tbody>@for (p of phases; track p.code) {
           <tr><td>{{ p.name }}</td><td><input type="date" [(ngModel)]="p.opensOn"></td><td><input type="date" [(ngModel)]="p.closesOn"></td><td>{{ p.mandatory ? 'إلزامي' : 'موصى به' }}</td>
-            <td>@if (p.isOpen) { <span class="badge ok">مفتوحة</span> } @else { <span class="badge">مغلقة</span> }</td></tr>
+            <td>@if (p.isOpen) { <span class="badge ok">مفتوحة</span> } @else { <span class="badge">مغلقة</span> }</td>
+            <td class="tools">@if (s.cycle()?.status === 'open') { <button class="btn sm" (click)="togglePhase(p)" [disabled]="busy()">{{ p.isOpen ? 'إغلاق' : 'فتح' }}</button> }</td></tr>
         }</tbody></table></div>
       <footer style="padding:12px 18px"><button class="btn primary" (click)="savePhases()" [disabled]="busy()">حفظ المواعيد</button></footer>
     </article>
@@ -175,6 +176,12 @@ export class CyclePage {
   saveLevels() { const id = this.s.cycleId(); return this.run(() => this.api.put(`/api/cycles/${id}/levels`, { levels: this.levels.map(l => ({ ...l, elements: l.elements.map(e => ({ ...e, weight: +e.weight, maxScore: +e.maxScore })) })), reason: this.reason }), 'حُفظت الأوزان.'); }
   saveProfiles() { const id = this.s.cycleId(); return this.run(() => this.api.put(`/api/cycles/${id}/profiles`, { profiles: this.profiles.filter(p => p.pattern.trim()), reason: this.reason }), 'حُفظت المصفوفة.'); }
   saveQual() { const id = this.s.cycleId(); return this.run(() => this.api.put(`/api/cycles/${id}/qual-goals`, { goals: this.quals.filter(q => q.title.trim()) }), 'حُفظ البنك.'); }
+  togglePhase(p: { code: string; name: string; isOpen: boolean }) {
+    const op = p.isOpen ? 'close' : 'open';
+    if (!confirm(op === 'open' ? `فتح مرحلة «${p.name}»؟ يُبلَّغ المشمولون إن كانت المراجعة نصف السنوية.` : `إغلاق مرحلة «${p.name}»؟`)) return;
+    const id = this.s.cycleId();
+    return this.run(() => this.api.post(`/api/cycles/${id}/phases/${p.code}/${op}`), op === 'open' ? 'فُتحت المرحلة.' : 'أُغلقت المرحلة.');
+  }
   launch() {
     if (!confirm('بعد الإطلاق تُقفل الإعدادات ويُفتح التخطيط ويُبلَّغ المشمولون. هل تتابع؟')) return;
     const id = this.s.cycleId();

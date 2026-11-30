@@ -809,3 +809,5 @@ table.diff th:first-child, table.diff td:first-child { width: 56px; }
 table.diff th:nth-child(2), table.diff td:nth-child(2) { width: 120px; }
 .table-wrap table.diff td, table.diff td { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
 .timeline .table-wrap { margin-top: 6px; }
+.sub-h { font-size: .95rem; margin: 14px 0 6px; color: var(--ink-2, var(--ink)); }
+.kv-row { display: flex; flex-wrap: wrap; gap: 12px 28px; margin-bottom: 10px; }

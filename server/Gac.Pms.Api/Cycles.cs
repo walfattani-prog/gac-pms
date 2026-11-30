@@ -389,6 +389,7 @@ UPDATE dbo.Cycles SET StartDate = @StartDate, EndDate = @EndDate WHERE Id = @id;
             if (c.Status != "open") throw Bad("الدورة غير مطلقة.");
             if (await db.ExecuteAsync("UPDATE dbo.CyclePhases SET IsOpen = @o WHERE CycleId = @id AND Code = @code", new { o = op == "open", id, code }, tx) == 0) throw NotFound("المرحلة غير موجودة.");
             await Audit(db, tx, me, op == "open" ? "فتح مرحلة" : "إغلاق مرحلة", "cycle", id, code);
+            if (op == "open" && code == "midyear") await Midyear.Announce(db, tx, id); // US-13
             await tx.CommitAsync();
             return Results.NoContent();
         });

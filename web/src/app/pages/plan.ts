@@ -34,6 +34,7 @@ interface Form {
     changes: { goal: number; field: string; before: string | null; after: string | null }[] }[];
   checkIns: { phase: string; name: string; opensOn: string; closesOn: string; started: boolean; canEdit: boolean;
     note: { meetingDate: string | null; progress: string; note: string; updatedAt: string; author: string } | null }[];
+  midyear: Midyear | null;
   can: { edit: boolean; submit: boolean; approve: boolean; return: boolean; consent: boolean; comment: boolean; nextLevel: boolean; reopen: boolean; actingFor: number | null };
 }
 
@@ -43,6 +44,16 @@ const CHANGE_ACTIONS: Record<string, string> = {
   direct: 'تعديل مباشر على الأهداف', submit: 'رفع طلب تغيير', resubmit: 'إعادة رفع طلب التغيير', approve: 'اعتماد طلب التغيير',
   reject: 'رفض طلب التغيير', return: 'إعادة طلب التغيير للمدير', withdraw: 'سحب طلب التغيير',
 };
+interface MidyearItem { itemType: string; itemKey: number; title: string; group: string; progress: string | null; rating: number | null; }
+interface MidyearDev { devSortOrder: number; title: string; status: string | null; scheduleChange: string | null; justification: string | null; }
+interface Midyear {
+  phase: { name: string; opensOn: string; closesOn: string; isOpen: boolean; noticeUntil: string; started: boolean };
+  state: string; documentedBy: string | null; documentedAt: string | null; acknowledgedAt: string | null; employeeComment: string | null; noticeAt: string | null;
+  meetingDate: string | null; gaps: string | null; correctivePlan: string | null; overallPrelim: number | null;
+  items: MidyearItem[]; dev: MidyearDev[]; lowPerf: { id: number; state: string; triggerRating: number } | null;
+  can: { edit: boolean; acknowledge: boolean; notice: boolean; reopen: boolean };
+}
+const SCALE_OF: Record<string, string> = { goal: 'goal', standard: 'standard', competency: 'competency' };
 interface Attachment { fileName: string; contentType: string; base64: string; }
 
 @Component({
@@ -274,6 +285,90 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
     </article>
   }
 
+  <!-- المراجعة نصف السنوية (PR-05) -->
+  @if (f.midyear; as m) { @if (m.phase.started || m.state !== 'not_started' || m.can.notice || m.noticeAt) {
+    <article class="card" id="midyear">
+      <header class="row-head"><h2>المراجعة نصف السنوية</h2>
+        <span class="badge {{ m.state === 'acknowledged' ? 'ok' : m.state === 'documented' ? 'info' : '' }}">{{ myStateName(m.state) }}</span></header>
+      <p class="sub">{{ date(m.phase.opensOn) }} – {{ date(m.phase.closesOn) }}. التوثيق إلزامي ويتولاه المدير المباشر، ولا تقييم ذاتي ولا نتيجة شاملة في هذه المرحلة (<bdi>BR-MID-01</bdi>، <bdi>BR-MID-02</bdi>).</p>
+      @if (m.lowPerf) { <div class="issues soft"><b>ملف متابعة أداء منخفض:</b> <button class="btn sm" (click)="s.go('lowperf', m.lowPerf.id)">فتح الملف #{{ m.lowPerf.id }} — {{ s.stageStateName('lowperf', m.lowPerf.state) }}</button></div> }
+      @if (m.noticeAt) { <div class="issues soft"><b>أخطر الموظف بعدم إجراء المراجعة في {{ date(m.noticeAt) }}.</b></div> }
+
+      @if (m.can.edit && my) {
+        <div class="grid2">
+          <label class="field">تاريخ اجتماع المراجعة<input type="date" [(ngModel)]="my.meetingDate"></label>
+        </div>
+        @for (g of myGroups(); track g.name) {
+          <h3 class="sub-h">{{ g.name }}</h3>
+          @for (i of g.items; track i.itemType + i.itemKey) {
+            <div class="goal-card">
+              <div class="goal-head"><b class="grow">{{ i.title }}</b>
+                <label class="field" style="width:240px">التقييم المبدئي
+                  <select [(ngModel)]="i.rating"><option [ngValue]="null">اختر…</option>@for (l of scaleOf(i.itemType); track l.level) { <option [ngValue]="l.level">{{ l.level }} — {{ l.name }}</option> }</select>
+                </label>
+              </div>
+              <label class="field">{{ i.itemType === 'competency' ? 'ملاحظة (اختيارية)' : 'الإنجاز حتى تاريخه' }}<textarea rows="2" [(ngModel)]="i.progress"></textarea></label>
+            </div>
+          }
+        }
+        @if (my.dev.length) {
+          <h3 class="sub-h">خطة التطوير</h3>
+          @for (d of my.dev; track d.devSortOrder) {
+            <div class="goal-card">
+              <div class="goal-head"><b class="grow">{{ d.title }}</b>
+                <label class="field" style="width:200px">الحالة<select [(ngModel)]="d.status">@for (x of s.list('dev_status'); track x.code) { <option [value]="x.code">{{ x.name }}</option> }</select></label></div>
+              <div class="grid2">
+                <label class="field">التغيير في الجدول أو الموارد (إن وُجد)<input [(ngModel)]="d.scheduleChange"></label>
+                <label class="field">التبرير<input [(ngModel)]="d.justification"></label>
+              </div>
+            </div>
+          }
+        }
+        <label class="field">الفجوات<textarea rows="3" [(ngModel)]="my.gaps"></textarea></label>
+        <label class="field">الخطة التصحيحية<textarea rows="3" [(ngModel)]="my.correctivePlan"></textarea></label>
+        <label class="field" style="max-width:420px">التقدير المبدئي العام <small>(تقديرك لا يُحتسب ولا يظهر للموظف؛ 1 أو 2 يفتح ملف متابعة أداء منخفض — <bdi>BR-MID-04</bdi>)</small>
+          <select [(ngModel)]="my.overallPrelim"><option [ngValue]="null">اختر…</option>@for (l of s.scale('final'); track l.level) { <option [ngValue]="l.level">{{ l.level }} — {{ l.name }}</option> }</select>
+        </label>
+        <div class="inline">
+          @if (m.state !== 'documented') { <button class="btn" (click)="saveMidyear(false)" [disabled]="busy()">حفظ مسودة</button> }
+          <button class="btn primary" (click)="saveMidyear(true)" [disabled]="busy()">{{ m.state === 'documented' ? 'تحديث المراجعة الموثقة' : 'توثيق المراجعة' }}</button>
+        </div>
+      } @else if (m.state === 'documented' || m.state === 'acknowledged' || (m.state === 'draft' && m.gaps !== null)) {
+        <div class="kv-row">
+          <div class="kv"><span>تاريخ الاجتماع</span><b>{{ date(m.meetingDate) || '—' }}</b></div>
+          <div class="kv"><span>وثّقها</span><b>{{ m.documentedBy || '—' }}@if (m.documentedAt) { · {{ date(m.documentedAt) }} }</b></div>
+          @if (m.overallPrelim) { <div class="kv"><span>التقدير المبدئي العام (لا يظهر للموظف)</span><b>{{ ratingLabel('final', m.overallPrelim) }}</b></div> }
+        </div>
+        <div class="table-wrap"><table class="diff">
+          <thead><tr><th>البند</th><th>الإنجاز حتى تاريخه</th><th>التقييم المبدئي</th></tr></thead>
+          <tbody>@for (i of m.items; track i.itemType + i.itemKey) { <tr><td>{{ i.title }}</td><td>{{ i.progress || '—' }}</td><td>{{ ratingLabel(i.itemType, i.rating) }}</td></tr> }</tbody>
+        </table></div>
+        @if (m.dev.length) {
+          <div class="table-wrap"><table class="diff">
+            <thead><tr><th>نشاط التطوير</th><th>الحالة</th><th>التغيير</th><th>التبرير</th></tr></thead>
+            <tbody>@for (d of m.dev; track d.devSortOrder) { <tr><td>{{ d.title }}</td><td>{{ s.listName('dev_status', d.status) }}</td><td>{{ d.scheduleChange || '—' }}</td><td>{{ d.justification || '—' }}</td></tr> }</tbody>
+          </table></div>
+        }
+        <div class="grid2">
+          <div><b>الفجوات</b><p style="white-space:pre-line">{{ m.gaps }}</p></div>
+          <div><b>الخطة التصحيحية</b><p style="white-space:pre-line">{{ m.correctivePlan }}</p></div>
+        </div>
+        @if (m.acknowledgedAt) { <p class="muted">اطّلع الموظف في {{ date(m.acknowledgedAt) }}@if (m.employeeComment) { — تعليقه: {{ m.employeeComment }} }</p> }
+      } @else {
+        <p class="muted">لم تُوثَّق المراجعة بعد.@if (m.can.notice) { إن لم تُجرَ مراجعتك يحق لك الإخطار حتى {{ date(m.phase.noticeUntil) }} (<bdi>BR-MID-03</bdi>). }</p>
+      }
+
+      @if (m.can.acknowledge) {
+        <label class="field">تعليقك (اختياري)<textarea rows="2" [(ngModel)]="ackComment"></textarea></label>
+        <div><button class="btn primary" (click)="acknowledge()" [disabled]="busy()">أؤكد الاطلاع على المراجعة</button></div>
+      }
+      <div class="inline">
+        @if (m.can.notice) { <button class="btn danger" (click)="notice()">إخطار بعدم إجراء المراجعة</button> }
+        @if (m.can.reopen) { <button class="btn" (click)="reopenMidyear()">إعادة فتح المراجعة</button> }
+      </div>
+    </article>
+  } }
+
   <!-- المراجعات الدورية (PR-03) -->
   @if (f.checkIns.length && f.record.state !== 'not_required') {
     <article class="card">
@@ -342,7 +437,7 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
       <header><h2>سجل الإجراءات</h2></header>
       <ul class="timeline">
         @for (l of f.log; track l.id) {
-          <li><b>{{ l.stage === 'change' ? changeLabel(l.action) : s.stateName(l.toState) }}</b><span>{{ l.actor }}@if (l.onBehalfOf) { نيابةً عن {{ l.onBehalfOf }} }@if (l.note) { — {{ l.note }} }</span><span class="muted">{{ date(l.at) }}</span></li>
+          <li><b>{{ l.stage === 'change' ? changeLabel(l.action) : l.stage === 'planning' ? s.stateName(l.toState) : s.stageStateName(l.stage, l.toState) }}</b><span>{{ l.actor }}@if (l.onBehalfOf) { نيابةً عن {{ l.onBehalfOf }} }@if (l.note) { — {{ l.note }} }</span><span class="muted">{{ date(l.at) }}</span></li>
         } @empty { <li class="muted">لا إجراءات بعد.</li> }
       </ul>
     </article>
@@ -380,6 +475,8 @@ export class PlanPage {
   changeReason = '';
   files: Attachment[] = [];
   ck: Record<string, { meetingDate: string; progress: string; note: string }> = {};
+  my: { meetingDate: string; gaps: string; correctivePlan: string; overallPrelim: number | null; items: MidyearItem[]; dev: MidyearDev[] } | null = null;
+  ackComment = '';
   readonly progresses = PROGRESS;
   readonly date = fmtDate;
   readonly smart = ['محدد: واضح ويبدأ بفعل', 'قابل للقياس: له مؤشر ومعادلة ومصدر بيانات', 'قابل للتحقيق: صعب لكن في المتناول', 'ذو صلة: مرتبط بأهداف الإدارة والهيئة', 'مقيد بزمن: مدته لا تقل عن 3 أشهر داخل الدورة'];
@@ -410,6 +507,9 @@ export class PlanPage {
       this.dev = f.devPlan.map(d => ({ ...d, methods: [...(d.methods ?? [])] }));
       this.ck = Object.fromEntries(f.checkIns.map(c => [c.phase, { meetingDate: c.note?.meetingDate?.slice(0, 10) ?? '', progress: c.note?.progress ?? '', note: c.note?.note ?? '' }]));
       this.changing.set(null); this.changeReason = ''; this.files = [];
+      const m = f.midyear;
+      this.my = m ? { meetingDate: m.meetingDate?.slice(0, 10) ?? '', gaps: m.gaps ?? '', correctivePlan: m.correctivePlan ?? '', overallPrelim: m.overallPrelim,
+        items: m.items.map(i => ({ ...i, progress: i.progress ?? '' })), dev: m.dev.map(d => ({ ...d, status: d.status ?? 'ongoing', scheduleChange: d.scheduleChange ?? '', justification: d.justification ?? '' })) } : null;
       this.f.set(f); this.dirty.set(false); this.lastIssues.set(null); this.rev.update(v => v + 1);
     } catch (e) { this.err.set(e instanceof Error ? e.message : 'تعذّر فتح السجل.'); }
   }
@@ -521,6 +621,47 @@ export class PlanPage {
     const reason = prompt('سبب الاستثناء (إلزامي):');
     if (!reason?.trim()) return;
     try { await this.api.post(`/api/planning/records/${this.recordId()}/change-exception`, { reason }); this.s.say('مُنح استثناء لخمسة أيام عمل.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); }
+  }
+
+  // ---------------------------------------------------------------- المراجعة نصف السنوية (PR-05)
+  myGroups() { const g: { name: string; items: MidyearItem[] }[] = []; for (const i of this.my?.items ?? []) { let x = g.find(y => y.name === i.group); if (!x) g.push(x = { name: i.group, items: [] }); x.items.push(i); } return g; }
+  scaleOf(t: string) { return this.s.scale(SCALE_OF[t] ?? 'goal'); }
+  ratingLabel(t: string, l: number | null) { return l ? `${l} — ${this.scaleOf(t).find(x => x.level === l)?.name ?? ''}` : '—'; }
+  myStateName(st: string) { return this.s.stageStateName('midyear', st); }
+
+  async saveMidyear(document: boolean) {
+    const m = this.my!;
+    if (document && !confirm('بعد التوثيق يُبلَّغ الموظف ليطّلع. والتقدير المبدئي العام 1 أو 2 يفتح ملف متابعة أداء منخفض آلياً. هل تتابع؟')) return;
+    this.busy.set(true); this.lastIssues.set(null);
+    try {
+      await this.api.put(`/api/planning/records/${this.recordId()}/midyear`, {
+        document, meetingDate: m.meetingDate || null, gaps: m.gaps, correctivePlan: m.correctivePlan, overallPrelim: m.overallPrelim,
+        items: m.items.map(i => ({ itemType: i.itemType, itemKey: i.itemKey, progress: i.progress, rating: i.rating })),
+        devUpdates: m.dev.map(d => ({ devSortOrder: d.devSortOrder, status: d.status, scheduleChange: d.scheduleChange, justification: d.justification })),
+      });
+      this.s.say(document ? 'وُثّقت المراجعة وأُبلغ الموظف.' : 'حُفظت مسودة المراجعة.');
+      await this.load(this.recordId()!);
+    } catch (e) { this.handle(e); } finally { this.busy.set(false); }
+  }
+
+  async acknowledge() {
+    this.busy.set(true);
+    try { await this.api.post(`/api/planning/records/${this.recordId()}/midyear/acknowledge`, { text: this.ackComment }); this.ackComment = ''; this.s.say('أكّدت الاطلاع على المراجعة.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); } finally { this.busy.set(false); }
+  }
+
+  async notice() {
+    const text = prompt('إخطار بعدم إجراء المراجعة نصف السنوية. يصل للمدير ومختص إدارة الأداء. تعليق اختياري:');
+    if (text === null) return;
+    try { await this.api.post(`/api/planning/records/${this.recordId()}/midyear/notice`, { text }); this.s.say('أُرسل الإخطار.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); }
+  }
+
+  async reopenMidyear() {
+    const reason = prompt('سبب إعادة فتح المراجعة (إلزامي):');
+    if (!reason?.trim()) return;
+    try { await this.api.post(`/api/planning/records/${this.recordId()}/midyear/reopen`, { reason }); this.s.say('أُعيد فتح المراجعة.'); await this.load(this.recordId()!); }
     catch (e) { this.s.fail(e); }
   }
 

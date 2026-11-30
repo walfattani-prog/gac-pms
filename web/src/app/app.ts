@@ -13,12 +13,14 @@ import { ImportPage } from './pages/import';
 import { UsersPage } from './pages/users';
 import { AuditPage } from './pages/audit';
 import { ChangesPage } from './pages/changes';
+import { MidyearPage } from './pages/midyear';
+import { LowPerfPage } from './pages/lowperf';
 
 interface NavItem { key: string; label: string; icon: string; show: () => boolean; }
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, Icon, HomePage, PlanPage, TeamPage, CompliancePage, CyclePage, RosterPage, ImportPage, UsersPage, AuditPage, ChangesPage],
+  imports: [FormsModule, Icon, HomePage, PlanPage, TeamPage, CompliancePage, CyclePage, RosterPage, ImportPage, UsersPage, AuditPage, ChangesPage, MidyearPage, LowPerfPage],
   template: `
 @if (!api.token()) {
   <main class="login">
@@ -99,6 +101,8 @@ interface NavItem { key: string; label: string; icon: string; show: () => boolea
           @case ('users') { <app-users/> }
           @case ('audit') { <app-audit/> }
           @case ('changes') { <app-changes [requestId]="arg()"/> }
+          @case ('midyear') { <app-midyear/> }
+          @case ('lowperf') { <app-lowperf [fileId]="arg()"/> }
           @default { <app-home/> }
         }
       </main>
@@ -124,6 +128,8 @@ export class App {
     { key: 'home', label: 'الرئيسية', icon: 'home', show: () => true },
     { key: 'team', label: 'فريقي', icon: 'users', show: () => (this.s.boot()?.directReports ?? 0) + (this.s.boot()?.nextLevelReports ?? 0) > 0 },
     { key: 'compliance', label: 'الالتزام بالتخطيط', icon: 'chart', show: () => this.s.has('admin', 'specialist', 'hr_exec', 'deputy', 'ceo') || (this.s.boot()?.nextLevelReports ?? 0) > 0 },
+    { key: 'midyear', label: 'المراجعة نصف السنوية', icon: 'report', show: () => this.s.has('admin', 'specialist', 'hr_exec', 'deputy', 'ceo') || (this.s.boot()?.nextLevelReports ?? 0) > 0 },
+    { key: 'lowperf', label: 'متابعة الأداء المنخفض', icon: 'goal', show: () => this.s.has('admin', 'specialist', 'hr_exec') || (this.s.boot()?.directReports ?? 0) + (this.s.boot()?.nextLevelReports ?? 0) > 0 },
     { key: 'changes', label: 'طلبات تغيير الأهداف', icon: 'edit', show: () => this.s.has('admin', 'specialist', 'hr_exec') || (this.s.boot()?.directReports ?? 0) > 0 },
     { key: 'cycle', label: 'إعدادات الدورة', icon: 'target', show: () => this.s.has('admin', 'specialist') },
     { key: 'roster', label: 'المشمولون', icon: 'table', show: () => this.s.has('admin', 'specialist', 'hr_exec', 'ceo') },

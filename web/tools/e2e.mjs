@@ -30,6 +30,7 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
 page.on('console', m => { if (m.type() === 'error' && !m.text().includes('fonts.g')) errors.push(m.text()); });
+page.on('dialog', d => d.accept());
 const shot = (name) => page.screenshot({ path: `shots/${name}.png`, fullPage: true });
 
 async function login(email, password) {
@@ -125,6 +126,29 @@ await shot('17-versions');
 const f2 = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/records/${recordId}`);
 if (f2.record.planVersion !== 2 || f2.versions[0].kind !== 'direct') fail('expected version 2 from a direct change');
 
+// المرحلة الثالثة: فتح المراجعة نصف السنوية، فيوثّقها المشرف من الواجهة، ويطّلع الموظف ويؤكد
+await api(admin, 'POST', `/api/cycles/${cycle.id}/phases/midyear/open`);
+await login('t003@demo.gac', DEMO);
+await page.goto(URL + '/#/plan/' + recordId);
+const my = page.locator('#midyear');
+await my.getByLabel('تاريخ اجتماع المراجعة').fill(new Date().toISOString().slice(0, 10));
+for (const sel of await my.getByLabel(/^التقييم المبدئي/).all()) await sel.selectOption({ index: 3 });
+for (const t of await my.getByLabel('الإنجاز حتى تاريخه').all()) await t.fill('أُنجز نحو نصف المستهدف في موعده.');
+await my.getByLabel('الفجوات').fill('تأخر طفيف في الهدف الثاني بسبب تغيّر الأولويات.');
+await my.getByLabel('الخطة التصحيحية').fill('مراجعة أسبوعية للهدف الثاني حتى نهاية الربع الثالث.');
+await my.getByLabel(/التقدير المبدئي العام/).selectOption({ index: 3 });
+await shot('19-midyear-form');
+await my.getByRole('button', { name: 'توثيق المراجعة' }).click();
+await toast('وُثّقت المراجعة');
+await login('t005@demo.gac', DEMO);
+await page.goto(URL + '/#/plan/' + recordId);
+await page.locator('#midyear').getByRole('button', { name: /أؤكد الاطلاع/ }).click();
+await toast('أكّدت الاطلاع');
+await page.locator('#midyear').scrollIntoViewIfNeeded();
+await shot('20-midyear-employee');
+const f3 = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/records/${recordId}`);
+if (f3.midyear.state !== 'acknowledged' || f3.midyear.overallPrelim !== null) fail('midyear: expected acknowledged and hidden overall rating');
+
 // RP-03: تصدير سجل تغيير الأهداف ملف Excel (يُحفظ مع الصور للفحص)
 {
   const r = await fetch(URL + `/api/changes/export?cycleId=${cycle.id}`, { headers: { Authorization: 'Bearer ' + admin } });
@@ -135,7 +159,7 @@ if (f2.record.planVersion !== 2 || f2.versions[0].kind !== 'direct') fail('expec
 
 // صفحات الإدارة
 await login(...ADMIN);
-for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes']]) {
+for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes'], ['midyear', '21-midyear-compliance'], ['lowperf', '22-lowperf']]) {
   await page.goto(URL + '/#/' + p);
   await page.waitForTimeout(800);
   await shot(n);
