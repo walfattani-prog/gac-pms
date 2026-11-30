@@ -240,7 +240,7 @@ public static class Release
             if ((await Load(db, cycleId, null)).State != "approved") throw Bad("لم تُعتمد النتائج بعد.");
             var year = await db.ExecuteScalarAsync<int>("SELECT [Year] FROM dbo.Cycles WHERE Id = @cycleId", new { cycleId });
             var rows = await db.QueryAsync<PayRow>(@"
-SELECT e.EmployeeNo, e.FullName, x.ShortName AS Exec, v.FinalRating AS Final, v.Rating AS Prelim, r.RewardEligible AS Eligible, e.HireDate, w.BonusPct AS Bonus, w.RaisePct AS Raise, v.FinalApprovedAt AS Approved, v.NotifiedAt AS Notified
+SELECT e.EmployeeNo, e.FullName, x.ShortName AS ExecName, v.FinalRating AS Final, v.Rating AS Prelim, r.RewardEligible AS Eligible, e.HireDate, w.BonusPct AS Bonus, w.RaisePct AS Raise, v.FinalApprovedAt AS Approved, v.NotifiedAt AS Notified
  FROM dbo.YearendReviews v JOIN dbo.CycleEmployees r ON r.Id = v.CycleEmployeeId JOIN dbo.Employees e ON e.Id = r.EmployeeId LEFT JOIN dbo.ExecDepts x ON x.Id = e.ExecDeptId
  LEFT JOIN dbo.ReleaseRewards w ON w.CycleId = r.CycleId AND w.Rating = v.FinalRating WHERE r.CycleId = @cycleId AND v.FinalRating IS NOT NULL ORDER BY e.EmployeeNo", new { cycleId });
             var start = new DateTime(year, 1, 1);
@@ -254,7 +254,7 @@ SELECT e.EmployeeNo, e.FullName, x.ShortName AS Exec, v.FinalRating AS Final, v.
             };
             var bytes = Xlsx.Write($"نتائج {year} للرواتب",
                 ["الرقم الوظيفي", "الاسم", "الإدارة التنفيذية", "التقييم النهائي", "التقييم الأولي", "الاستحقاق", "نسبة التناسب", "نسبة المكافأة %", "نسبة العلاوة %", "تاريخ الاعتماد", "تاريخ الإبلاغ"],
-                rows.Select(x => (IReadOnlyList<object?>)new object?[] { x.EmployeeNo, x.FullName, x.Exec, x.Final, x.Prelim, labels.GetValueOrDefault(x.Eligible, x.Eligible),
+                rows.Select(x => (IReadOnlyList<object?>)new object?[] { x.EmployeeNo, x.FullName, x.ExecName, x.Final, x.Prelim, labels.GetValueOrDefault(x.Eligible, x.Eligible),
                     Ratio(x.Eligible, x.HireDate), x.Bonus, x.Raise, x.Approved?.AddHours(3), x.Notified?.AddHours(3) }),
                 [14, 28, 18, 12, 12, 12, 12, 14, 14, 14, 14]);
             return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"payroll-{year}.xlsx");
@@ -330,7 +330,7 @@ SELECT e.EmployeeNo, e.FullName, c.Name AS Competency, el.Name AS Element, d.Cur
     {
         public string EmployeeNo { get; set; } = "";
         public string FullName { get; set; } = "";
-        public string? Exec { get; set; }
+        public string? ExecName { get; set; }
         public int Final { get; set; }
         public int? Prelim { get; set; }
         public string Eligible { get; set; } = "";

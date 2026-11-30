@@ -167,6 +167,17 @@ public static class Calibration
             return Results.Ok(new { model, units = list, pool = new { pool.Pool4, pool.Pool5, pool.Used4, pool.Used5 }, unassigned, released = await ReleaseApproved(db, cycleId, null) });
         });
 
+        // المستخدمون المتاحون لعضوية فرق المعايرة
+        api.MapGet("/calibration/users", async (HttpContext ctx) =>
+        {
+            await using var db = await Open();
+            await Me(ctx, db, Leaders);
+            var users = (await db.QueryAsync<(int Id, string DisplayName, string? JobTitle)>(@"SELECT u.Id, u.DisplayName, e.JobTitle FROM dbo.Users u LEFT JOIN dbo.Employees e ON e.Id = u.EmployeeId
+ WHERE u.IsActive = 1 ORDER BY u.DisplayName")).ToList();
+            var roles = (await db.QueryAsync<(int UserId, string RoleCode)>("SELECT UserId, RoleCode FROM dbo.UserRoles")).ToLookup(x => x.UserId, x => x.RoleCode);
+            return Results.Ok(users.Select(u => new { u.Id, name = u.DisplayName, u.JobTitle, roles = roles[u.Id], isHr = roles[u.Id].Any(r => r is "specialist" or "hr_exec") }));
+        });
+
         // US-22: نموذج التصنيف الإجباري ومبرراته
         api.MapPut("/calibration/{cycleId:int}/model", async (HttpContext ctx, int cycleId, ModelReq req) =>
         {

@@ -9,12 +9,13 @@ interface Row {
 }
 interface Detail {
   file: { id: number; cycleEmployeeId: number; trigger: string; triggerRating: number; state: string; improvementAreas: string; improvementPlan: string;
-    planApprovedAt: string | null; outcome: string | null; closedAt: string | null; closeReason: string; openedAt: string; escalated: boolean };
+    planApprovedAt: string | null; outcome: string | null; closedAt: string | null; closeReason: string; openedAt: string; escalated: boolean;
+    escalatedAt: string | null; priorRating: number | null; action: string | null; actionNote: string; actionAt: string | null };
   employee: { fullName: string; employeeNo: string; jobTitle: string; managerName: string | null };
   sessions: { id: number; kind: string; sessionDate: string; notes: string; progress: string | null; createdAt: string; author: string; onBehalfOf: string | null }[];
   log: { id: number; action: string; toState: string; note: string; at: string; actor: string }[];
   planApprovedBy: string | null; hasFormal: boolean; followupsSinceApproval: number;
-  can: { session: boolean; plan: boolean; submitPlan: boolean; decide: boolean; close: boolean };
+  can: { session: boolean; plan: boolean; submitPlan: boolean; decide: boolean; close: boolean; action: boolean };
 }
 
 const PROGRESS: Record<string, string> = { improving: 'تحسّن', no_change: 'لا تغيير', declining: 'تراجع' };
@@ -33,6 +34,18 @@ const BADGE: Record<string, string> = { open: 'warn', awaiting_plan_approval: 'l
         <p class="sub">{{ d.employee.jobTitle }} · المدير المباشر: {{ d.employee.managerName || '—' }} · فُتح في {{ date(d.file.openedAt) }} بعد {{ d.file.trigger === 'midyear' ? 'تقدير مبدئي' : 'تقييم نهائي' }} {{ d.file.triggerRating }}</p></div>
       <span class="badge {{ badge(d.file.state) }}">{{ s.stageStateName('lowperf', d.file.state) }}</span>
     </div>
+    @if (d.file.escalated) {
+      <article class="card">
+        <header><h2>تصعيد: أداء منخفض للدورة الثانية على التوالي (<bdi>BR-LOW-02</bdi>)</h2></header>
+        <p>التقييم النهائي {{ d.file.triggerRating }} بعد {{ d.file.priorRating }} في الدورة السابقة · صُعّد في {{ date(d.file.escalatedAt) }}</p>
+        @if (d.file.action) { <p><b>الإجراء:</b> {{ s.listName('esc_action', d.file.action) }} — {{ d.file.actionNote }} <span class="muted">({{ date(d.file.actionAt) }})</span></p> }
+        @if (d.can.action) {
+          <div class="grid2"><label class="field">الإجراء<select [(ngModel)]="escAction"><option value="">اختر…</option>@for (a of s.list('esc_action'); track a.code) { <option [value]="a.code">{{ a.name }}</option> }</select></label></div>
+          <label class="field">المبرر ومرجع الاعتماد<textarea rows="2" [(ngModel)]="escNote"></textarea></label>
+          <div><button class="btn primary" (click)="chooseAction()" [disabled]="busy() || !escAction || !escNote.trim()">تسجيل الإجراء</button></div>
+        }
+      </article>
+    }
     <div class="issues soft"><b>ملف سري</b> بين المدير المباشر ومديره والموارد البشرية (<bdi>BR-LOW-03</bdi>)، ولا يظهر للموظف.</div>
 
     <div class="grid2">
@@ -153,6 +166,7 @@ export class LowPerfPage {
   areas = ''; plan = ''; note = '';
   kind = 'formal'; sessionDate = ''; sessionNotes = ''; sessionProgress = '';
   outcome = 'improved'; closeReason = '';
+  escAction = ''; escNote = '';
 
   constructor() {
     effect(() => {
@@ -193,6 +207,7 @@ export class LowPerfPage {
   decide(decision: 'approve' | 'return') {
     return this.run(() => this.api.post(`/api/lowperf/${this.fileId()}/decide`, { decision, note: this.note }), decision === 'approve' ? 'اعتُمدت الخطة.' : 'أُعيدت الخطة للمدير.');
   }
+  chooseAction() { return this.run(() => this.api.post(`/api/lowperf/${this.fileId()}/action`, { action: this.escAction, note: this.escNote }), 'سُجّل الإجراء.'); }
   close() {
     return this.run(() => this.api.post(`/api/lowperf/${this.fileId()}/close`, { outcome: this.outcome, reason: this.closeReason }), 'أُغلق الملف.');
   }

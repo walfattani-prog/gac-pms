@@ -191,7 +191,7 @@ if (f4.yearend.state !== 'approved' || f4.yearend.calc !== null || f4.yearend.it
 
 // صفحات الإدارة
 await login(...ADMIN);
-for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes'], ['midyear', '21-midyear-compliance'], ['lowperf', '22-lowperf'], ['yearend', '25-yearend-hr']]) {
+for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes'], ['midyear', '21-midyear-compliance'], ['lowperf', '22-lowperf'], ['yearend', '25-yearend-hr'], ['calibration', '26-calibration'], ['release', '27-release']]) {
   await page.goto(URL + '/#/' + p);
   await page.waitForTimeout(800);
   await shot(n);

@@ -71,7 +71,9 @@ interface Yearend {
   items: YItem[]; competencyNotes: Record<string, string> | null; devAssessment: string | null; nextSteps: string | null; recommendedAction: string | null;
   calc: YCalc | null; cap: { cap: number; reason: string } | null; internalOnly: boolean; sickLeaveDays: number | null;
   attachments: { id: number; owner: string; itemType: string | null; itemKey: number | null; fileName: string; sizeBytes: number }[];
-  can: { self: boolean; edit: boolean; review: boolean; reopen: boolean; sickLeave: boolean };
+  final: { finalRating: number | null; preliminary: number | null; calibratedRating: number | null; calibReason: string | null; calibCriterion: string | null; approvedAt: string | null;
+    notifiedAt: string | null; meetingDate: string | null; meetingDiffReason: string | null; meetingDevSummary: string | null; meetingAt: string | null; ackAt: string | null } | null;
+  can: { self: boolean; edit: boolean; review: boolean; reopen: boolean; sickLeave: boolean; meeting: boolean; ackResult: boolean };
 }
 interface YAttach { itemType: string | null; itemKey: number | null; fileName: string; contentType: string; base64: string; }
 const SCALE_OF: Record<string, string> = { goal: 'goal', standard: 'standard', competency: 'competency' };
@@ -489,6 +491,27 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
         @if (y.can.edit && c.issues.length) { <div class="issues soft">@for (i of c.issues; track $index) { <div><b>{{ i.rule }}</b>{{ i.message }}</div> }</div> }
       } }
 
+      <!-- النتيجة النهائية واجتماع النتيجة (PR-08) -->
+      @if (y.final; as fn) {
+        <div class="final-box">
+          <div class="kv"><span>النتيجة النهائية</span><b>{{ fn.finalRating ? finalLabel(fn.finalRating) : 'لم تُعتمد بعد' }}</b></div>
+          <div class="kv"><span>التقييم الأولي</span><b>{{ finalLabel(fn.preliminary) }}</b></div>
+          @if (fn.calibratedRating !== null && fn.calibratedRating !== undefined) { <div class="kv"><span>بعد المعايرة</span><b>{{ finalLabel(fn.calibratedRating) }}</b></div> }
+          @if (fn.calibReason) { <div class="kv"><span>سبب المعايرة</span><b>{{ fn.calibReason }} · {{ s.listName('tiebreak', fn.calibCriterion) }}</b></div> }
+          @if (fn.notifiedAt) { <div class="kv"><span>تاريخ الإبلاغ (بداية مهلة التظلم)</span><b>{{ date(fn.notifiedAt) }}</b></div> }
+        </div>
+        @if (fn.meetingAt) { <p class="muted">اجتماع النتيجة في {{ date(fn.meetingDate) }}@if (fn.meetingDiffReason) { — سبب الفرق: {{ fn.meetingDiffReason }} } — خطة التطوير: {{ fn.meetingDevSummary }}</p> }
+        @if (y.can.meeting) {
+          <h3 class="sub-h">اجتماع النتيجة</h3>
+          <div class="grid2"><label class="field">تاريخ الاجتماع<input type="date" [(ngModel)]="meet.date"></label></div>
+          @if (fn.finalRating !== fn.preliminary) { <label class="field">سبب الفرق عن التقييم الأولي<textarea rows="2" [(ngModel)]="meet.diff"></textarea></label> }
+          <label class="field">ملخص مناقشة خطة التطوير وفرص التحسين<textarea rows="2" [(ngModel)]="meet.dev"></textarea></label>
+          <div><button class="btn" (click)="saveMeeting()" [disabled]="busy()">{{ fn.meetingAt ? 'تحديث الاجتماع' : 'توثيق الاجتماع' }}</button></div>
+        }
+        @if (y.can.ackResult) { <div><button class="btn primary" (click)="ackResult()">أؤكد الاطلاع على نتيجتي (الاطلاع لا يعني الموافقة)</button></div> }
+        @if (fn.ackAt) { <p class="muted">اطّلع الموظف في {{ date(fn.ackAt) }}.</p> }
+      }
+
       <div class="inline">
         @if (y.can.edit) {
           <button class="btn" (click)="ySave(false)" [disabled]="busy()">حفظ مسودة</button>
@@ -615,6 +638,7 @@ export class PlanPage {
   ye: { items: YItem[]; comps: Record<number, string>; summary: string; dev: string; next: string; action: string; files: YAttach[] } | null = null;
   readonly yeCalc = signal<YCalc | null>(null);
   private previewTimer: ReturnType<typeof setTimeout> | undefined;
+  meet = { date: '', diff: '', dev: '' };
   readonly progresses = PROGRESS;
   readonly date = fmtDate;
   readonly smart = ['محدد: واضح ويبدأ بفعل', 'قابل للقياس: له مؤشر ومعادلة ومصدر بيانات', 'قابل للتحقيق: صعب لكن في المتناول', 'ذو صلة: مرتبط بأهداف الإدارة والهيئة', 'مقيد بزمن: مدته لا تقل عن 3 أشهر داخل الدورة'];
@@ -653,6 +677,7 @@ export class PlanPage {
         comps: Object.fromEntries(Object.entries(y.competencyNotes ?? {}).map(([k, v]) => [Number(k), v])), summary: y.selfSummary ?? '',
         dev: y.devAssessment ?? '', next: y.nextSteps ?? '', action: y.recommendedAction ?? '', files: [] } : null;
       this.yeCalc.set(y?.calc ?? null);
+      this.meet = { date: y?.final?.meetingDate?.slice(0, 10) ?? '', diff: y?.final?.meetingDiffReason ?? '', dev: y?.final?.meetingDevSummary ?? '' };
       this.f.set(f); this.dirty.set(false); this.lastIssues.set(null); this.rev.update(v => v + 1);
     } catch (e) { this.err.set(e instanceof Error ? e.message : 'تعذّر فتح السجل.'); }
   }
@@ -903,6 +928,17 @@ export class PlanPage {
     const reason = prompt('المرجع (رقم القرار أو مصدر البيانات):');
     if (!reason?.trim()) return;
     try { await this.api.put(`/api/planning/records/${this.recordId()}/sick-leave`, { days: d === '' ? null : +d, reason }); this.s.say('سُجّلت أيام الإجازة.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); }
+  }
+
+  async saveMeeting() {
+    this.busy.set(true);
+    try { await this.api.put(`/api/planning/records/${this.recordId()}/result-meeting`, { meetingDate: this.meet.date || null, diffReason: this.meet.diff, devSummary: this.meet.dev }); this.s.say('وُثّق اجتماع النتيجة.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); } finally { this.busy.set(false); }
+  }
+
+  async ackResult() {
+    try { await this.api.post(`/api/planning/records/${this.recordId()}/result/acknowledge`); this.s.say('أكّدت الاطلاع على نتيجتك.'); await this.load(this.recordId()!); }
     catch (e) { this.s.fail(e); }
   }
 
