@@ -200,21 +200,23 @@ public static class Changes
         {
             await using var db = await Open();
             var me = await Me(ctx, db);
-            var acting = await ActingFor(db, me);
-            var hr = me.Has("specialist", "hr_exec", "admin");
-            var rows = (await db.QueryAsync<ListRow>(@"SELECT q.Id, q.CycleEmployeeId, q.[State], q.Reason, q.SubmittedAt, q.DecidedAt, q.DecisionNote, q.IsException,
- e.FullName AS EmployeeName, e.JobTitle, x.ShortName AS ExecDeptName, m.FullName AS ManagerName, r.ManagerId, ru.DisplayName AS RequestedByName, du.DisplayName AS DecidedByName,
- (SELECT COUNT(*) FROM dbo.ChangeAttachments a WHERE a.RequestId = q.Id) AS Attachments
- FROM dbo.GoalChangeRequests q JOIN dbo.CycleEmployees r ON r.Id = q.CycleEmployeeId JOIN dbo.Employees e ON e.Id = r.EmployeeId
- LEFT JOIN dbo.ExecDepts x ON x.Id = e.ExecDeptId LEFT JOIN dbo.Employees m ON m.Id = r.ManagerId
- JOIN dbo.Users ru ON ru.Id = q.RequestedBy LEFT JOIN dbo.Users du ON du.Id = q.DecidedBy
- WHERE q.[State] <> 'new' AND (@cycleId IS NULL OR r.CycleId = @cycleId) AND (@state IS NULL OR q.[State] = @state)
- ORDER BY CASE WHEN q.[State] = 'awaiting_hr' THEN 0 ELSE 1 END, q.SubmittedAt DESC", new { cycleId, state })).ToList();
-            if (!hr) rows = rows.Where(x => x.ManagerId is int m && acting.Contains(m)).ToList();
-            var holidays = await WorkDays.Holidays(db);
-            foreach (var x in rows)
-                x.WorkDaysOpen = WorkDays.Between(DateOnly.FromDateTime(x.SubmittedAt.AddHours(3)), DateOnly.FromDateTime((x.DecidedAt ?? AppClock.UtcNow).AddHours(3)), holidays);
-            return Results.Ok(rows);
+            return Results.Ok(await ListRows(db, me, cycleId, state));
+        });
+
+        // RP-03 سجل تغيير الأهداف ملف Excel: الطلبات وأسبابها ونتيجتها وزمن الاعتماد
+        api.MapGet("/changes/export", async (HttpContext ctx, int? cycleId, string? state) =>
+        {
+            await using var db = await Open();
+            var me = await Me(ctx, db);
+            var rows = await ListRows(db, me, cycleId, state);
+            var names = (await db.QueryAsync<(string Code, string Name)>("SELECT Code, Name FROM dbo.WfStates WHERE Stage = 'change'")).ToDictionary(x => x.Code, x => x.Name);
+            var bytes = Xlsx.Write("سجل تغيير الأهداف",
+                ["رقم الطلب", "الموظف", "الرقم الوظيفي", "المسمى", "الإدارة التنفيذية", "المدير المباشر", "رافع الطلب", "تاريخ الرفع", "الحالة", "الأسباب والمبررات",
+                 "صاحب القرار", "تاريخ القرار", "ملاحظة القرار", "أيام العمل حتى القرار", "استثناء", "المرفقات"],
+                rows.Select(r => (IReadOnlyList<object?>)new object?[] { r.Id, r.EmployeeName, r.EmployeeNo, r.JobTitle, r.ExecDeptName, r.ManagerName, r.RequestedByName, r.SubmittedAt.AddHours(3),
+                    names.GetValueOrDefault(r.State, r.State), r.Reason, r.DecidedByName, r.DecidedAt?.AddHours(3), r.DecisionNote, r.WorkDaysOpen, r.IsException ? "نعم" : "", r.Attachments }),
+                [10, 26, 12, 26, 18, 22, 22, 12, 18, 50, 22, 12, 36, 12, 8, 9]);
+            return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"سجل-تغيير-الأهداف-{AppClock.Today:yyyy-MM-dd}.xlsx");
         });
 
         api.MapGet("/changes/{rid:int}", async (HttpContext ctx, int rid) =>
@@ -304,6 +306,26 @@ public static class Changes
             await tx.CommitAsync();
             return Results.NoContent();
         });
+    }
+
+    /// <summary>الطلبات ضمن صلاحية المستخدم: الموارد البشرية ترى الكل، والمدير يرى طلبات فريقه (ومن فوّضه).</summary>
+    public static async Task<List<ListRow>> ListRows(SqlConnection db, Session me, int? cycleId, string? state)
+    {
+        var acting = await ActingFor(db, me);
+        var hr = me.Has("specialist", "hr_exec", "admin");
+        var rows = (await db.QueryAsync<ListRow>(@"SELECT q.Id, q.CycleEmployeeId, q.[State], q.Reason, q.SubmittedAt, q.DecidedAt, q.DecisionNote, q.IsException,
+ e.FullName AS EmployeeName, e.EmployeeNo, e.JobTitle, x.ShortName AS ExecDeptName, m.FullName AS ManagerName, r.ManagerId, ru.DisplayName AS RequestedByName, du.DisplayName AS DecidedByName,
+ (SELECT COUNT(*) FROM dbo.ChangeAttachments a WHERE a.RequestId = q.Id) AS Attachments
+ FROM dbo.GoalChangeRequests q JOIN dbo.CycleEmployees r ON r.Id = q.CycleEmployeeId JOIN dbo.Employees e ON e.Id = r.EmployeeId
+ LEFT JOIN dbo.ExecDepts x ON x.Id = e.ExecDeptId LEFT JOIN dbo.Employees m ON m.Id = r.ManagerId
+ JOIN dbo.Users ru ON ru.Id = q.RequestedBy LEFT JOIN dbo.Users du ON du.Id = q.DecidedBy
+ WHERE q.[State] <> 'new' AND (@cycleId IS NULL OR r.CycleId = @cycleId) AND (@state IS NULL OR q.[State] = @state)
+ ORDER BY CASE WHEN q.[State] = 'awaiting_hr' THEN 0 ELSE 1 END, q.SubmittedAt DESC", new { cycleId, state })).ToList();
+        if (!hr) rows = rows.Where(x => x.ManagerId is int m && acting.Contains(m)).ToList();
+        var holidays = await WorkDays.Holidays(db);
+        foreach (var x in rows)
+            x.WorkDaysOpen = WorkDays.Between(DateOnly.FromDateTime(x.SubmittedAt.AddHours(3)), DateOnly.FromDateTime((x.DecidedAt ?? AppClock.UtcNow).AddHours(3)), holidays);
+        return rows;
     }
 
     /// <summary>قواعد التخطيط كاملة على الأهداف المقترحة مع خطة التطوير الحالية (BR-CHG-03)، ورفض ما لا يغيّر شيئاً.</summary>
@@ -521,6 +543,7 @@ public static class Changes
         public string DecisionNote { get; set; } = "";
         public bool IsException { get; set; }
         public string EmployeeName { get; set; } = "";
+        public string EmployeeNo { get; set; } = "";
         public string JobTitle { get; set; } = "";
         public string? ExecDeptName { get; set; }
         public string? ManagerName { get; set; }

@@ -125,6 +125,14 @@ await shot('17-versions');
 const f2 = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/records/${recordId}`);
 if (f2.record.planVersion !== 2 || f2.versions[0].kind !== 'direct') fail('expected version 2 from a direct change');
 
+// RP-03: تصدير سجل تغيير الأهداف ملف Excel (يُحفظ مع الصور للفحص)
+{
+  const r = await fetch(URL + `/api/changes/export?cycleId=${cycle.id}`, { headers: { Authorization: 'Bearer ' + admin } });
+  if (!r.ok) fail('export ' + r.status);
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync('shots/rp03.xlsx', Buffer.from(await r.arrayBuffer()));
+}
+
 // صفحات الإدارة
 await login(...ADMIN);
 for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes']]) {

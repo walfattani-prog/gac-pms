@@ -186,6 +186,17 @@ public sealed class Phase2Tests(World w)
             var (_, supNotes) = await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens["S1"]);
             Assert.Contains(supNotes.EnumerateArray(), n => n.GetProperty("code").GetString() == "NT-05D");
             Assert.Contains(after.GetProperty("log").EnumerateArray(), l => l.GetProperty("stage").GetString() == "change" && l.GetProperty("action").GetString() == "approve");
+
+            // RP-03: ملف Excel صالح (حزمة ZIP فيها ورقة العمل) ويتضمن الطلب
+            var req = new HttpRequestMessage(HttpMethod.Get, $"/api/changes/export?cycleId={w.CycleId}");
+            req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", w.Tokens["H1"]);
+            var res = await w.Http.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            using var zip = new System.IO.Compression.ZipArchive(await res.Content.ReadAsStreamAsync());
+            using var sheet = new StreamReader(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            var xml = await sheet.ReadToEndAsync();
+            Assert.Contains("أسباب", xml);
+            Assert.Contains("تغيّرت أولويات الإدارة، والمحضر مرفق", xml);
         }
         finally { AppClock.FixedUtc = World.Start; }
     }

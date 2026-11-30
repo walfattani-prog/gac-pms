@@ -82,6 +82,7 @@ interface Detail {
 <section>
   <div class="page-head">
     <div><h1>طلبات تغيير الأهداف</h1><p class="sub">بعد نهاية الربع الأول لا يتغير هدف أو مستهدف أو وزن إلا بطلب يعتمده مختص إدارة الأداء (<bdi>BR-CHG-02</bdi>). المهلة 3 أيام عمل، ثم يُذكَّر المختص.</p></div>
+    <button class="btn" (click)="exportXlsx()">تصدير Excel</button>
     <label class="field" style="width:220px">الحالة
       <select [(ngModel)]="filter" (ngModelChange)="reload()">
         <option value="">الكل</option>
@@ -180,6 +181,11 @@ export class ChangesPage {
     this.busy.set(true);
     try { await this.api.post(`/api/changes/${id}/withdraw`); this.s.say('سُحب الطلب.'); await this.open(id); }
     catch (e) { this.s.fail(e); } finally { this.busy.set(false); }
+  }
+
+  async exportXlsx() {
+    const c = this.s.cycleId();
+    try { await this.api.download(`/api/changes/export?cycleId=${c}${this.filter ? '&state=' + this.filter : ''}`, `سجل-تغيير-الأهداف.xlsx`); } catch (e) { this.s.fail(e); }
   }
 
   async download(a: { id: number; fileName: string }) {
