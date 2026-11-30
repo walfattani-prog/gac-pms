@@ -36,6 +36,9 @@ interface Form {
     note: { meetingDate: string | null; progress: string; note: string; updatedAt: string; author: string } | null }[];
   midyear: Midyear | null;
   yearend: Yearend | null;
+  grievance: { available: boolean; editable: boolean; until: string; daysLeft: number | null; grievanceId: number | null; state: string | null; returnNote: string | null;
+    decidedRating: number | null; decidedAt: string | null; choices: { itemType: string; itemKey: number; title: string }[] } | null;
+  special: { specialCase: string | null; sickLeaveDays: number | null; workedDays: number | null; frozen: boolean; rewardEligible: string; canManage: boolean };
   can: { edit: boolean; submit: boolean; approve: boolean; return: boolean; consent: boolean; comment: boolean; nextLevel: boolean; reopen: boolean; actingFor: number | null };
 }
 
@@ -527,6 +530,57 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
     </article>
   } }
 
+  <!-- التظلم (PR-09، US-31) -->
+  @if (f.grievance; as g) {
+    <article class="card" id="grievance">
+      <header class="row-head"><h2>التظلم على النتيجة النهائية</h2>@if (g.state) { <span class="badge">{{ s.stageStateName('grievance', g.state) }}</span> }</header>
+      @if (g.available || g.editable) {
+        <p class="sub">مهلة التظلم حتى {{ date(g.until) }} (متبقٍ {{ g.daysLeft }} يوم عمل). لك طلب واحد في الدورة؛ حدّد العناصر محل التظلم مع مبرر كل عنصر، وأرفق دليلاً أو اكتب مثالاً (<bdi>BR-GRV-01</bdi>، <bdi>BR-GRV-02</bdi>).</p>
+        @if (g.returnNote) { <div class="issues soft"><b>أُعيد الطلب للاستكمال: {{ g.returnNote }}</b></div> }
+        @for (c of g.choices; track c.itemType + c.itemKey) {
+          <div class="note-block">
+            <label class="check"><input type="checkbox" [checked]="!!grv[c.itemType + c.itemKey]" (change)="grvToggle(c.itemType + c.itemKey)">{{ grvType(c.itemType) }}: {{ c.title }}</label>
+            @if (grv[c.itemType + c.itemKey]; as it) {
+              <label class="field">المبرر<textarea rows="2" [(ngModel)]="it.justification"></textarea></label>
+              <label class="field">مثال أو واقعة تدعم التظلم<textarea rows="2" [(ngModel)]="it.example"></textarea></label>
+            }
+          </div>
+        }
+        <label class="field">الأدلة (اختيارية إذا كتبت مثالاً)<input type="file" multiple accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg" (change)="pickFiles($event)"></label>
+        <label class="check"><input type="checkbox" [(ngModel)]="grvDeclare">أُقرّ بوجود خطأ واضح وصريح في تقييمي، وأن ما قدمته صحيح.</label>
+        <div><button class="btn primary" (click)="grvSubmit(g)" [disabled]="busy()">{{ g.editable ? 'إعادة تقديم الطلب' : 'تقديم التظلم' }}</button></div>
+      } @else if (g.decidedAt) {
+        <p>{{ g.state === 'accepted' ? 'قُبل تظلمك وعُدّلت النتيجة النهائية إلى ' + finalLabel(g.decidedRating) : 'رُفض تظلمك وتبقى النتيجة كما هي' }} — {{ date(g.decidedAt) }}.</p>
+      } @else if (g.grievanceId) {
+        <p>قُدّم طلبك ويتابعه مختص إدارة الأداء ثم لجنة التظلمات، وتُبلَّغ بالقرار بعد اعتماد الرئيس التنفيذي.</p>
+      } @else {
+        <p class="muted">انتهت مهلة التظلم في {{ date(g.until) }}.</p>
+      }
+    </article>
+  }
+
+  <!-- الحالات الخاصة (PR-11): للمختص -->
+  @if (f.special.canManage) {
+    <article class="card" id="special">
+      <header class="row-head"><h2>الحالات الخاصة</h2>@if (f.special.specialCase) { <span class="badge info">{{ f.special.specialCase }}</span> }</header>
+      <p class="sub">الإجازة المرضية: {{ f.special.sickLeaveDays ?? '—' }} يوماً · العمل الفعلي: {{ f.special.workedDays ?? '—' }} يوماً · الاستحقاق: {{ eligible(f.special.rewardEligible) }}@if (f.special.frozen) { · <b>بلا تقييم في هذه الدورة (أقل من 6 أشهر عمل فعلي)</b> }</p>
+      <div class="grid3">
+        <label class="field">الواقعة<select [(ngModel)]="sc.code">
+          <option value="sick">إجازة مرضية</option><option value="SC-04">تغيير الوظيفة أو المدير (SC-04)</option><option value="SC-07">إجازة مدفوعة طويلة (SC-07)</option>
+          <option value="SC-08">إجازة بدون أجر (SC-08)</option><option value="SC-11">تفرغ للدراسة (SC-11)</option><option value="SC-09">إعارة (SC-09)</option>
+          <option value="SC-10">استعارة (SC-10)</option><option value="SC-12">متدرب (SC-12)</option><option value="SC-14">مسار قيادي خاص (SC-14)</option></select></label>
+        <label class="field">رقم القرار أو المرجع<input [(ngModel)]="sc.decisionNo"></label>
+        @if (sc.code === 'SC-04') { <label class="field">الرقم الوظيفي للمدير الجديد<input dir="ltr" [(ngModel)]="sc.newManagerNo"></label> }
+        @if (sc.code === 'sick' || sc.code === 'SC-08' || sc.code === 'SC-11' || sc.code === 'SC-07') {
+          <label class="field">من<input type="date" [(ngModel)]="sc.start"></label><label class="field">إلى<input type="date" [(ngModel)]="sc.end"></label>
+        }
+      </div>
+      <label class="field">ملاحظة<input [(ngModel)]="sc.note"></label>
+      <div class="inline"><button class="btn" (click)="scSave()" [disabled]="busy()">تسجيل الواقعة</button>
+        @if (f.special.specialCase === 'SC-09') { <button class="btn ghost" (click)="scEquivalent()">إدخال التقييم المعادل من الجهة المستعيرة</button> }</div>
+    </article>
+  }
+
   <!-- المراجعات الدورية (PR-03) -->
   @if (f.checkIns.length && f.record.state !== 'not_required') {
     <article class="card">
@@ -639,6 +693,9 @@ export class PlanPage {
   readonly yeCalc = signal<YCalc | null>(null);
   private previewTimer: ReturnType<typeof setTimeout> | undefined;
   meet = { date: '', diff: '', dev: '' };
+  grv: Record<string, { itemType: string; itemKey: number; justification: string; example: string }> = {};
+  grvDeclare = false;
+  sc = { code: 'sick', decisionNo: '', newManagerNo: '', start: '', end: '', note: '' };
   readonly progresses = PROGRESS;
   readonly date = fmtDate;
   readonly smart = ['محدد: واضح ويبدأ بفعل', 'قابل للقياس: له مؤشر ومعادلة ومصدر بيانات', 'قابل للتحقيق: صعب لكن في المتناول', 'ذو صلة: مرتبط بأهداف الإدارة والهيئة', 'مقيد بزمن: مدته لا تقل عن 3 أشهر داخل الدورة'];
@@ -678,6 +735,7 @@ export class PlanPage {
         dev: y.devAssessment ?? '', next: y.nextSteps ?? '', action: y.recommendedAction ?? '', files: [] } : null;
       this.yeCalc.set(y?.calc ?? null);
       this.meet = { date: y?.final?.meetingDate?.slice(0, 10) ?? '', diff: y?.final?.meetingDiffReason ?? '', dev: y?.final?.meetingDevSummary ?? '' };
+      this.grv = {}; this.grvDeclare = false;
       this.f.set(f); this.dirty.set(false); this.lastIssues.set(null); this.rev.update(v => v + 1);
     } catch (e) { this.err.set(e instanceof Error ? e.message : 'تعذّر فتح السجل.'); }
   }
@@ -749,6 +807,36 @@ export class PlanPage {
       this.changeReason = q.reason; this.files = [];
       this.changing.set('update'); this.rev.update(v => v + 1);
     } catch (e) { this.s.fail(e); }
+  }
+
+  grvType(t: string) { return t === 'goal' ? 'هدف' : t === 'standard' ? 'معيار' : 'جدارة'; }
+  grvToggle(key: string) {
+    const c = this.f()?.grievance?.choices.find(x => x.itemType + x.itemKey === key); if (!c) return;
+    if (this.grv[key]) delete this.grv[key]; else this.grv[key] = { itemType: c.itemType, itemKey: c.itemKey, justification: '', example: '' };
+    this.rev.update(v => v + 1);
+  }
+  async grvSubmit(g: { editable: boolean }) {
+    if (!g.editable && !confirm('لك طلب تظلم واحد في الدورة. هل تقدّمه الآن؟')) return;
+    this.busy.set(true);
+    try {
+      await this.api.put(`/api/planning/records/${this.recordId()}/grievance`, { items: Object.values(this.grv), declaration: this.grvDeclare, attachments: this.files });
+      this.s.say('قُدّم طلب التظلم.'); await this.load(this.recordId()!);
+    } catch (e) { this.handle(e); } finally { this.busy.set(false); }
+  }
+  eligible(c: string) { return ({ yes: 'يستحق', no: 'لا يستحق', prorata: 'نسبي', agreement: 'حسب الاتفاق' } as Record<string, string>)[c] ?? c; }
+  async scSave() {
+    this.busy.set(true);
+    try {
+      await this.api.post(`/api/planning/records/${this.recordId()}/special-cases`, { code: this.sc.code, decisionNo: this.sc.decisionNo, newManagerNo: this.sc.newManagerNo || null,
+        startDate: this.sc.start || null, endDate: this.sc.end || null, note: this.sc.note });
+      this.s.say('سُجّلت الواقعة وطُبّقت قاعدتها.'); this.sc = { code: this.sc.code, decisionNo: '', newManagerNo: '', start: '', end: '', note: '' }; await this.load(this.recordId()!);
+    } catch (e) { this.s.fail(e); } finally { this.busy.set(false); }
+  }
+  async scEquivalent() {
+    const r = prompt('التقييم المعادل من تقرير الجهة المستعيرة (1 إلى 5):'); if (!r) return;
+    const ref = prompt('مرجع تقرير الجهة المستعيرة:'); if (!ref) return;
+    try { await this.api.put(`/api/planning/records/${this.recordId()}/equivalent-rating`, { rating: Number(r), decisionNo: ref }); this.s.say('أُدخل التقييم المعادل.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); }
   }
 
   cancelChange() { this.load(this.recordId()!); }

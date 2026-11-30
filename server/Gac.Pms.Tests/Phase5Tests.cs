@@ -175,7 +175,65 @@ public sealed class Phase5Tests(World w)
             var xml = await sheet.ReadToEndAsync();
             Assert.Contains(">K4<", xml);
             Assert.Contains("نسبة التناسب", xml);
+
+            await Grievances(ids, UserOf);
         }
         finally { AppClock.FixedUtc = World.Start; await w.Send(HttpMethod.Post, $"/api/cycles/{w.CycleId}/phases/yearend/close", w.Admin); }
+    }
+
+    /// <summary>المرحلة السادسة — التظلم (PR-09): AC-19 وBR-GRV-01 وBR-GRV-02 وBR-ROL-04 ومحضر اللجنة وتصحيح الرواتب.</summary>
+    private async Task Grievances(Dictionary<string, int> ids, Func<string, int> userOf)
+    {
+        // AC-19: اليوم الحادي والثلاثون من الإبلاغ لا يُتاح فيه التظلم
+        AppClock.FixedUtc = At(12, 20).AddDays(70);
+        var late = await w.Form("K5", ids["K5"]);
+        Assert.False(late.GetProperty("grievance").GetProperty("available").GetBoolean());
+        var goal = late.GetProperty("grievance").GetProperty("choices").EnumerateArray().First(c => c.GetProperty("itemType").GetString() == "goal");
+        object Item(JsonElement c, string example) => new { itemType = c.GetProperty("itemType").GetString(), itemKey = c.GetProperty("itemKey").GetInt32(), justification = "المنجز الفعلي أعلى مما احتُسب", example };
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Send(HttpMethod.Put, $"/api/planning/records/{ids["K5"]}/grievance", w.Tokens["K5"], new { items = new[] { Item(goal, "تقرير الربع الرابع") }, declaration = true })).Status);
+
+        AppClock.FixedUtc = At(12, 21);
+        var form = await w.Form("K4", ids["K4"]);
+        Assert.True(form.GetProperty("grievance").GetProperty("available").GetBoolean());
+        var c4 = form.GetProperty("grievance").GetProperty("choices").EnumerateArray().First(c => c.GetProperty("itemType").GetString() == "goal");
+        // BR-GRV-02: بلا دليل ولا مثال لا يُرسل، ولا بلا إقرار
+        Assert.Equal((HttpStatusCode)422, (await w.Send(HttpMethod.Put, $"/api/planning/records/{ids["K4"]}/grievance", w.Tokens["K4"], new { items = new[] { Item(c4, "") }, declaration = true })).Status);
+        Assert.Equal((HttpStatusCode)422, (await w.Send(HttpMethod.Put, $"/api/planning/records/{ids["K4"]}/grievance", w.Tokens["K4"], new { items = new[] { Item(c4, "تقرير الربع الرابع") }, declaration = false })).Status);
+        var (gs, gb) = await w.Send(HttpMethod.Put, $"/api/planning/records/{ids["K4"]}/grievance", w.Tokens["K4"], new { items = new[] { Item(c4, "تقرير الربع الرابع") }, declaration = true });
+        Assert.True(gs == HttpStatusCode.OK, gb.ToString());
+        var gid = gb.GetProperty("id").GetInt32();
+        // BR-GRV-01: طلب واحد في الدورة
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Send(HttpMethod.Put, $"/api/planning/records/{ids["K4"]}/grievance", w.Tokens["K4"], new { items = new[] { Item(c4, "مثال آخر") }, declaration = true })).Status);
+
+        // اللجنة: رئيس وأمين وعضو هو مدير مدير الموظف (يُستبعد بالتعارض — BR-ROL-04)
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Send(HttpMethod.Put, $"/api/grievances/{w.CycleId}/committee", w.Tokens["H1"], new { members = new[] { new { userId = userOf("y1@test.gac"), role = "chair" } } })).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await w.Send(HttpMethod.Put, $"/api/grievances/{w.CycleId}/committee", w.Tokens["H1"], new
+        {
+            members = new[] { new { userId = userOf("y1@test.gac"), role = "chair" }, new { userId = userOf("y2@test.gac"), role = "secretary" }, new { userId = userOf("d1@test.gac"), role = "member" } },
+        })).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Send(HttpMethod.Get, $"/api/grievances/item/{gid}", w.Tokens["Y1"])).Status); // لم يُحَل بعد
+        Assert.Equal(HttpStatusCode.NoContent, (await w.Send(HttpMethod.Post, $"/api/grievances/item/{gid}/check", w.Tokens["H1"], new { decision = "refer", note = "" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await w.Send(HttpMethod.Get, $"/api/grievances/item/{gid}", w.Tokens["Y1"])).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Send(HttpMethod.Get, $"/api/grievances/item/{gid}", w.Tokens["D1"])).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Send(HttpMethod.Get, $"/api/grievances/item/{gid}", w.Tokens["K1"])).Status);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await w.Send(HttpMethod.Post, $"/api/grievances/item/{gid}/notes", w.Tokens["Y2"], new { kind = "interview", date = "2027-12-22", text = "مقابلة الموظف واطلاع على التقرير" })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Send(HttpMethod.Post, $"/api/grievances/item/{gid}/recommend", w.Tokens["Y1"], new { recommendation = "accept", proposedRating = 4, view = "ثبت الخطأ" })).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await w.Send(HttpMethod.Post, $"/api/grievances/item/{gid}/recommend", w.Tokens["Y1"], new { recommendation = "accept", proposedRating = 5, view = "ثبت خطأ صريح في احتساب الهدف الأول" })).Status);
+        var (ms, mb) = await w.Send(HttpMethod.Post, $"/api/grievances/{w.CycleId}/minutes", w.Tokens["Y2"]);
+        Assert.True(ms == HttpStatusCode.OK, mb.ToString());
+        var mid = mb.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Send(HttpMethod.Post, $"/api/grievances/minutes/{mid}/approve", w.Tokens["H1"])).Status);
+        Assert.Equal(HttpStatusCode.OK, (await w.Send(HttpMethod.Post, $"/api/grievances/minutes/{mid}/approve", w.Tokens["C1"])).Status);
+
+        // US-34: النتيجة النهائية تُحدَّث ويُبلَّغ الموظف ومديره، ويظهر التصحيح في ملف الرواتب
+        Assert.Equal(5, (await w.Form("K1", ids["K4"])).GetProperty("yearend").GetProperty("final").GetProperty("finalRating").GetInt32());
+        Assert.True(Has(await Notes("K4"), "NT-GRVD"));
+        Assert.True(Has(await Notes("K1"), "NT-GRVD"));
+        Assert.Equal("accepted", (await w.Form("K4", ids["K4"])).GetProperty("grievance").GetProperty("state").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await w.Send(HttpMethod.Get, $"/api/reports/RP-10?cycleId={w.CycleId}", w.Tokens["H1"])).Status);
+        var req = new HttpRequestMessage(HttpMethod.Get, $"/api/release/{w.CycleId}/payroll-corrections");
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", w.Tokens["H1"]);
+        Assert.Equal(HttpStatusCode.OK, (await w.Http.SendAsync(req)).StatusCode);
     }
 }

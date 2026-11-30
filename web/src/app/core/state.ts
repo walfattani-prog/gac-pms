@@ -13,7 +13,7 @@ export interface Bootstrap {
   me: Me; sector: { id: number; name: string }; execDepts: ExecDept[]; departments: Department[];
   roles: { code: string; name: string; description: string }[]; lists: ListItem[]; scales: Scale[]; states: WfState[];
   cycles: Cycle[]; unread: number; employee: { id: number; employeeNo: string; fullName: string; jobTitle: string; execDeptId: number | null } | null;
-  directReports: number; nextLevelReports: number; calibrationUnits: number;
+  directReports: number; nextLevelReports: number; calibrationUnits: number; grievanceCommittee: number; openTasks: number;
 }
 
 /** حالة التطبيق المشتركة: بيانات البدء، والدورة المختارة، والتنقل، والتنبيهات. */

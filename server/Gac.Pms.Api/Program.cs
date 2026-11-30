@@ -142,7 +142,9 @@ SELECT COUNT(*) FROM dbo.Notifications WHERE EmployeeId = @e AND ReadAt IS NULL;
 SELECT e.Id, e.EmployeeNo, e.FullName, e.JobTitle, e.ExecDeptId, e.DepartmentId, e.ManagerId FROM dbo.Employees e WHERE e.Id = @e;
 SELECT COUNT(*) FROM dbo.Employees WHERE ManagerId = @e AND IsActive = 1;
 SELECT COUNT(*) FROM dbo.Employees x JOIN dbo.Employees y ON y.ManagerId = x.Id WHERE x.ManagerId = @e AND y.IsActive = 1;
-SELECT COUNT(*) FROM dbo.CalUnitTeam WHERE UserId = @u;",
+SELECT COUNT(*) FROM dbo.CalUnitTeam WHERE UserId = @u;
+SELECT COUNT(*) FROM dbo.GrievanceCommittee WHERE UserId = @u;
+SELECT COUNT(*) FROM dbo.ManagerTasks WHERE AssigneeId = @e AND DoneAt IS NULL;",
         new { e = me.EmployeeId ?? 0, u = me.UserId });
     return Results.Ok(new
     {
@@ -160,6 +162,8 @@ SELECT COUNT(*) FROM dbo.CalUnitTeam WHERE UserId = @u;",
         directReports = await g.ReadSingleAsync<int>(),
         nextLevelReports = await g.ReadSingleAsync<int>(),
         calibrationUnits = await g.ReadSingleAsync<int>(),
+        grievanceCommittee = await g.ReadSingleAsync<int>(),
+        openTasks = await g.ReadSingleAsync<int>(),
     });
 });
 

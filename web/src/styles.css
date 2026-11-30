@@ -820,3 +820,17 @@ table.review th:first-child, table.review td:first-child { width: 34%; }
 tr.cand td:first-child { box-shadow: inset -3px 0 0 var(--gold, #c9a227); }
 td.just { font-size: 12px; max-width: 360px; white-space: normal; }
 td.rate-cell { min-width: 300px; } td.rate-cell select, td.rate-cell input { margin: 2px 0; }
+
+/* ——— التقارير (المرحلة السادسة) ——— */
+.report-layout { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
+.report-list { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 72px; }
+.report-list .nav-item { color: var(--ink, #1d2b36); text-align: start; font-size: 13px; }
+.report-list .nav-item.on { background: var(--brand-50, #e8f3f1); }
+.report-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.report-card { display: flex; flex-direction: column; gap: 6px; text-align: start; cursor: pointer; border: 1px solid var(--line, #e3e8ec); }
+.report-card:hover { border-color: var(--brand, #0b6e63); }
+.filters .field { width: 200px; }
+table.report td, table.report th { white-space: normal; font-size: 13px; }
+.note-block { border-inline-start: 3px solid var(--line, #e3e8ec); padding-inline-start: 10px; margin-block: 8px; }
+@media (max-width: 900px) { .report-layout { grid-template-columns: 1fr; } .report-list { position: static; } }
+@media print { .no-print, .report-list { display: none !important; } .report-layout { display: block; } }

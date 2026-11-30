@@ -40,6 +40,16 @@ import { STATE_BADGE, State, fmtDate } from '../core/state';
     <div><button class="btn" (click)="s.go('team')">عرض الفريق</button></div>
   }
 
+  @if (tasks().length) {
+    <article class="card">
+      <header><h2>مهامي المعلقة</h2></header>
+      <ul class="timeline">@for (t of tasks(); track t.id) {
+        <li><b>{{ t.title }}</b><span>{{ t.employeeName }}@if (t.dueDate) { · الموعد {{ date(t.dueDate) }} }</span>
+          <span class="inline"><button class="btn sm ghost" (click)="s.go('plan', t.cycleEmployeeId)">فتح السجل</button><button class="btn sm" (click)="done(t)">إنجاز</button></span></li>
+      }</ul>
+    </article>
+  }
+
   @if (!s.me()?.employeeId) {
     <p class="note">هذا الحساب غير مرتبط بملف وظيفي، فيعمل بأدواره الإدارية فقط.</p>
   }
@@ -50,6 +60,7 @@ export class HomePage {
   private api = inject(Api);
   readonly mine = signal<{ id: number; state: string; due: string | null } | null | undefined>(undefined);
   readonly team = signal<{ direct: { state: string }[]; nextLevel: { state: string }[] }>({ direct: [], nextLevel: [] });
+  readonly tasks = signal<{ id: number; cycleEmployeeId: number; kind: string; title: string; dueDate: string | null; employeeName: string }[]>([]);
   readonly date = fmtDate;
   badge(st: string) { return STATE_BADGE[st] ?? ''; }
   waiting() { return this.team().direct.filter(r => r.state === 'awaiting_manager').length; }
@@ -70,5 +81,12 @@ export class HomePage {
       this.mine.set({ id: m.id, state: f.record.state, due: f.planningClosesOn });
     } else this.mine.set(null);
     this.team.set(await this.api.get(`/api/planning/${c}/team`));
+    this.tasks.set(await this.api.get('/api/tasks'));
+  }
+
+  async done(t: { id: number; kind: string }) {
+    const outcome = prompt(t.kind === 'handover_summary' ? 'ملخص أداء الموظف حتى تاريخه (إلزامي قبل النقل):' : 'ما تم في الاجتماع:');
+    if (!outcome) return;
+    try { await this.api.post(`/api/tasks/${t.id}/done`, { outcome }); this.s.say('أُنجزت المهمة.'); await this.load(this.s.cycleId()!); } catch (e) { this.s.fail(e); }
   }
 }

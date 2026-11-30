@@ -18,12 +18,15 @@ import { LowPerfPage } from './pages/lowperf';
 import { YearendPage } from './pages/yearend';
 import { CalibrationPage } from './pages/calibration';
 import { ReleasePage } from './pages/release';
+import { GrievancesPage } from './pages/grievances';
+import { SpecialPage } from './pages/special';
+import { ReportsPage } from './pages/reports';
 
 interface NavItem { key: string; label: string; icon: string; show: () => boolean; }
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, Icon, HomePage, PlanPage, TeamPage, CompliancePage, CyclePage, RosterPage, ImportPage, UsersPage, AuditPage, ChangesPage, MidyearPage, LowPerfPage, YearendPage, CalibrationPage, ReleasePage],
+  imports: [FormsModule, Icon, HomePage, PlanPage, TeamPage, CompliancePage, CyclePage, RosterPage, ImportPage, UsersPage, AuditPage, ChangesPage, MidyearPage, LowPerfPage, YearendPage, CalibrationPage, ReleasePage, GrievancesPage, SpecialPage, ReportsPage],
   template: `
 @if (!api.token()) {
   <main class="login">
@@ -109,6 +112,9 @@ interface NavItem { key: string; label: string; icon: string; show: () => boolea
           @case ('yearend') { <app-yearend/> }
           @case ('calibration') { <app-calibration [unitId]="arg()"/> }
           @case ('release') { <app-release/> }
+          @case ('grievances') { <app-grievances [grievanceId]="arg()"/> }
+          @case ('special') { <app-special/> }
+          @case ('reports') { <app-reports [code]="argText()"/> }
           @default { <app-home/> }
         }
       </main>
@@ -128,6 +134,7 @@ export class App {
   readonly notesOpen = signal(false);
   readonly notes = signal<{ id: number; title: string; body: string; readAt: string | null; cycleEmployeeId: number | null }[]>([]);
   readonly page = computed(() => this.s.route()[0]);
+  readonly argText = computed(() => this.s.route()[1] ?? null);
   readonly arg = computed(() => Number(this.s.route()[1] ?? 0) || null);
 
   private readonly items: NavItem[] = [
@@ -138,6 +145,9 @@ export class App {
     { key: 'yearend', label: 'تقييم نهاية العام', icon: 'chart', show: () => this.s.has('admin', 'specialist', 'hr_exec') || (this.s.boot()?.nextLevelReports ?? 0) > 0 },
     { key: 'calibration', label: 'المعايرة', icon: 'target', show: () => this.s.has('admin', 'specialist', 'hr_exec', 'deputy', 'ceo') || (this.s.boot()?.calibrationUnits ?? 0) > 0 },
     { key: 'release', label: 'اعتماد النتائج', icon: 'check', show: () => this.s.has('admin', 'specialist', 'hr_exec', 'deputy', 'ceo') },
+    { key: 'grievances', label: 'التظلمات', icon: 'report', show: () => this.s.has('admin', 'specialist', 'hr_exec', 'ceo') || (this.s.boot()?.grievanceCommittee ?? 0) > 0 },
+    { key: 'special', label: 'الحالات الخاصة', icon: 'log', show: () => this.s.has('admin', 'specialist', 'hr_exec') },
+    { key: 'reports', label: 'التقارير', icon: 'chart', show: () => true },
     { key: 'lowperf', label: 'متابعة الأداء المنخفض', icon: 'goal', show: () => this.s.has('admin', 'specialist', 'hr_exec') || (this.s.boot()?.directReports ?? 0) + (this.s.boot()?.nextLevelReports ?? 0) > 0 },
     { key: 'changes', label: 'طلبات تغيير الأهداف', icon: 'edit', show: () => this.s.has('admin', 'specialist', 'hr_exec') || (this.s.boot()?.directReports ?? 0) > 0 },
     { key: 'cycle', label: 'إعدادات الدورة', icon: 'target', show: () => this.s.has('admin', 'specialist') },

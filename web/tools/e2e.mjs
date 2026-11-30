@@ -191,11 +191,17 @@ if (f4.yearend.state !== 'approved' || f4.yearend.calc !== null || f4.yearend.it
 
 // صفحات الإدارة
 await login(...ADMIN);
-for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes'], ['midyear', '21-midyear-compliance'], ['lowperf', '22-lowperf'], ['yearend', '25-yearend-hr'], ['calibration', '26-calibration'], ['release', '27-release']]) {
+for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes'], ['midyear', '21-midyear-compliance'], ['lowperf', '22-lowperf'], ['yearend', '25-yearend-hr'], ['calibration', '26-calibration'], ['release', '27-release'], ['grievances', '28-grievances'], ['special', '29-special-cases'], ['reports', '30-reports'], ['reports/RP-01', '31-rp01-compliance'], ['reports/RP-02', '32-rp02-goal-quality']]) {
   await page.goto(URL + '/#/' + p);
   await page.waitForTimeout(800);
   await shot(n);
 }
+// المختص يسجّل حالة خاصة من نموذج الموظف (PR-11)
+await page.goto(URL + '/#/plan/' + recordId);
+await page.waitForTimeout(800);
+if (await page.locator('#special').count()) await page.locator('#special').scrollIntoViewIfNeeded();
+await shot('33-special-case-form');
+
 await page.goto(URL + '/#/cycle');
 await page.getByRole('tab', { name: 'مصفوفة الجدارات' }).click();
 await shot('14-matrix');

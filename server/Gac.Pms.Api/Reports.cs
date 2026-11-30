@@ -318,6 +318,13 @@ public static class Reports
             return Results.Ok(Catalog.Select(d => new { d.Code, d.Title, d.Users, allowed = d.Allowed(me) }));
         });
 
+        api.MapGet("/reports/levels/{cycleId:int}", async (HttpContext ctx, int cycleId) =>
+        {
+            await using var db = await Open();
+            await Me(ctx, db);
+            return Results.Ok(await db.QueryAsync("SELECT Code, Name FROM dbo.JobLevels WHERE CycleId = @cycleId ORDER BY SortOrder", new { cycleId }));
+        });
+
         api.MapGet("/reports/{code}", async (HttpContext ctx, string code, int cycleId, int? execDeptId, string? levelCode, int? employeeId, string? format) =>
         {
             await using var db = await Open();
