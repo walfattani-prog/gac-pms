@@ -127,6 +127,7 @@ public class RecordRow
     public bool AutoApproved { get; set; }
     public int PlanVersion { get; set; }
     public DateTime? ChangeExceptionUntil { get; set; }
+    public int? SickLeaveDays { get; set; }
 }
 
 public class GoalRow

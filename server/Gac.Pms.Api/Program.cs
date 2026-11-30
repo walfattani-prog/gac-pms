@@ -176,6 +176,7 @@ Planning.Map(api);
 Changes.Map(api);
 Midyear.Map(api);
 LowPerf.Map(api);
+Yearend.Map(api);
 Notify.Map(api);
 
 app.Map("/api/{**rest}", () => Results.NotFound(new { message = "المسار غير موجود." }));

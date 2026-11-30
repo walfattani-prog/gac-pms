@@ -94,6 +94,7 @@ public sealed class Jobs(IConfiguration cfg, ILogger<Jobs> log, Mailer mailer) :
         // المرحلة الثالثة: تذكير المدراء قبل نهاية المراجعة نصف السنوية، وتذكير جلسات متابعة الأداء الشهري
         reminders += await Midyear.Reminders(db);
         reminders += await LowPerf.Reminders(db);
+        reminders += await Yearend.Reminders(db);
 
         // البريد المعلَّق: لكل إشعار لم يُرسل بعد إلى موظف له بريد
         var emailed = 0;
