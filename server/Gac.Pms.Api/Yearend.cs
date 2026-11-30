@@ -574,6 +574,8 @@ public static class Yearend
         var roles = await Planning.RolesFor(db, me, r, tx);
         if (action == "reopen" ? !me.Has("specialist") : !await CanReview(db, me, r, roles, tx)) throw Forbidden(action == "reopen" ? "لا تملك إعادة الفتح." : "يراجع التقييم مدير المدير المباشر.");
         var rv = await LoadReview(db, id, tx) ?? throw Bad("لا يوجد تقييم.");
+        if (await db.ExecuteScalarAsync<DateTime?>("SELECT FinalApprovedAt FROM dbo.YearendReviews WHERE Id = @rid", new { rid = rv.Id }, tx) is not null)
+            throw Bad("اعتُمدت النتيجة النهائية وأُقفلت؛ لا تتغير إلا بقرار تظلم أو قرار موثق (BR-REL-03).");
         var to = await Next(db, tx, action, rv.State);
         var note = Clean(reason);
         if (action != "approve" && note == "") throw Bad("اكتب السبب (BR-WF-01).");
@@ -643,11 +645,17 @@ public static class Yearend
         if (phase is null || !r.IsIncluded || r.State != "approved") return null;
         var today = AppClock.Today.ToDateTime(TimeOnly.MinValue);
         var rv = await LoadReview(db, r.Id, null);
-        var privileged = !roles.Employee && (roles.Manager || roles.NextLevel || me.Has(Hr));
+        var privileged = !roles.Employee && (roles.Manager || roles.NextLevel || roles.Calibrator || me.Has(Hr));
         var reviewer = await CanReview(db, me, r, roles, null);
         var state = rv?.State ?? "not_started";
-        // مدير المدير لا يرى المسودة قبل الرفع، والموظف لا يرى أي نتيجة قبل الاعتماد النهائي (BR-YE-07)
-        var seesManager = privileged && (roles.Manager || me.Has(Hr) || Locked.Contains(state));
+        var fin = await db.QuerySingleOrDefaultAsync<FinalRow>(@"SELECT Rating, CalibratedRating, CalibReason, CalibCriterion, FinalRating, FinalApprovedAt, NotifiedAt, MeetingDate, MeetingDiffReason,
+ MeetingDevSummary, MeetingAt, ResultAckAt FROM dbo.YearendReviews WHERE CycleEmployeeId = @id", new { id = r.Id });
+        var rel = await Release.Load(db, r.CycleId, null);
+        var notified = fin?.NotifiedAt is not null;
+        // مدير المدير لا يرى المسودة قبل الرفع، والموظف لا يرى أي نتيجة قبل نشرها له بعد الاعتماد النهائي (BR-YE-07)
+        var seesManager = (privileged && (roles.Manager || me.Has(Hr) || roles.Calibrator || Locked.Contains(state))) || (roles.Employee && notified);
+        var insider = !roles.Employee && (me.Has(Hr) || roles.Calibrator);
+        var seesFinal = insider || (privileged && rel.PublishedManagersAt is not null) || (roles.Employee && notified);
         var t = await LoadTemplate(db, r, null);
         var saved = rv is null ? new Dictionary<string, ItemState>() : await Items(db, rv.Id, null);
         var notes = rv is null ? new Dictionary<int, string>() : await CompNotes(db, rv.Id, null);
@@ -693,15 +701,40 @@ public static class Yearend
             internalOnly = seesManager && r.InternalOnly,
             sickLeaveDays = me.Has(Hr) ? r.SickLeaveDays : null,
             attachments = files,
+            final = !seesFinal || fin?.FinalRating is null && !insider ? null : new
+            {
+                finalRating = fin?.FinalRating, preliminary = fin?.Rating, calibratedRating = fin?.CalibratedRating,
+                calibReason = roles.Employee ? null : fin?.CalibReason, calibCriterion = roles.Employee ? null : fin?.CalibCriterion,
+                approvedAt = fin?.FinalApprovedAt, notifiedAt = fin?.NotifiedAt, meetingDate = fin?.MeetingDate, meetingDiffReason = fin?.MeetingDiffReason,
+                meetingDevSummary = fin?.MeetingDevSummary, meetingAt = fin?.MeetingAt, ackAt = fin?.ResultAckAt,
+            },
             can = new
             {
+                meeting = roles.Manager && rel.PublishedManagersAt is not null && fin?.FinalRating is not null,
+                ackResult = roles.Employee && notified && fin?.ResultAckAt is null,
                 self = roles.Employee && phase.CycleOpen && phase.IsOpen && rv?.SelfState != "submitted" && !Locked.Contains(state) && today <= phase.SelfUntil,
                 edit = roles.Manager && phase.CycleOpen && phase.IsOpen && !Locked.Contains(state),
                 review = reviewer && state == "awaiting_next_level",
-                reopen = me.Has("specialist") && state == "approved",
+                reopen = me.Has("specialist") && state == "approved" && fin?.FinalApprovedAt is null,
                 sickLeave = me.Has("specialist"),
             },
         };
+    }
+
+    public sealed class FinalRow
+    {
+        public int? Rating { get; set; }
+        public int? CalibratedRating { get; set; }
+        public string? CalibReason { get; set; }
+        public string? CalibCriterion { get; set; }
+        public int? FinalRating { get; set; }
+        public DateTime? FinalApprovedAt { get; set; }
+        public DateTime? NotifiedAt { get; set; }
+        public DateTime? MeetingDate { get; set; }
+        public string? MeetingDiffReason { get; set; }
+        public string? MeetingDevSummary { get; set; }
+        public DateTime? MeetingAt { get; set; }
+        public DateTime? ResultAckAt { get; set; }
     }
 
     public sealed class OverviewRow

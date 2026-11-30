@@ -25,6 +25,7 @@ public static class Planning
         public int? ManagerActingFor { get; set; } // المدير الأصلي إن كان المستخدم مفوَّضاً
         public bool NextLevel { get; set; }
         public bool Specialist { get; set; }
+        public bool Calibrator { get; set; } // عضو في فريق معايرة وحدة الموظف (US-25)
         public bool View { get; set; }
     }
 
@@ -40,7 +41,8 @@ public static class Planning
             Specialist = me.Has("specialist"),
         };
         if (roles.Manager && r.ManagerId != me.EmployeeId) roles.ManagerActingFor = r.ManagerId;
-        roles.View = roles.Employee || roles.Manager || roles.NextLevel || me.SeesAll || (await Scope(db, me, tx)).Contains(r.EmployeeId);
+        roles.Calibrator = !roles.Employee && await Calibration.IsTeamMemberFor(db, me.UserId, r, tx);
+        roles.View = roles.Employee || roles.Manager || roles.NextLevel || roles.Calibrator || me.SeesAll || (await Scope(db, me, tx)).Contains(r.EmployeeId);
         return roles;
     }
 

@@ -38,6 +38,11 @@ public static class LowPerf
         public DateTime? ClosedAt { get; set; }
         public string CloseReason { get; set; } = "";
         public DateTime OpenedAt { get; set; }
+        public DateTime? EscalatedAt { get; set; }
+        public int? PriorRating { get; set; }
+        public string? Action { get; set; }
+        public string ActionNote { get; set; } = "";
+        public DateTime? ActionAt { get; set; }
     }
 
     private static async Task<FileRow> Load(SqlConnection db, int fid, IDbTransaction? tx) =>
@@ -133,6 +138,7 @@ public static class LowPerf
                     submitPlan = roles.Manager && f.State == "open" && formal,
                     decide = (roles.NextLevel || me.Has("specialist")) && !roles.Manager && f.State == "awaiting_plan_approval",
                     close = (roles.Manager || me.Has("specialist")) && f.State == "in_followup" && followups > 0,
+                    action = f.Escalated && f.Action is null && !roles.Manager && (roles.NextLevel || me.Has("specialist")),
                 },
             });
         });

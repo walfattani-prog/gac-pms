@@ -141,8 +141,9 @@ SELECT Id, [Year], Name, StartDate, EndDate, [Status], IsArchive, LaunchedAt FRO
 SELECT COUNT(*) FROM dbo.Notifications WHERE EmployeeId = @e AND ReadAt IS NULL;
 SELECT e.Id, e.EmployeeNo, e.FullName, e.JobTitle, e.ExecDeptId, e.DepartmentId, e.ManagerId FROM dbo.Employees e WHERE e.Id = @e;
 SELECT COUNT(*) FROM dbo.Employees WHERE ManagerId = @e AND IsActive = 1;
-SELECT COUNT(*) FROM dbo.Employees x JOIN dbo.Employees y ON y.ManagerId = x.Id WHERE x.ManagerId = @e AND y.IsActive = 1;",
-        new { e = me.EmployeeId ?? 0 });
+SELECT COUNT(*) FROM dbo.Employees x JOIN dbo.Employees y ON y.ManagerId = x.Id WHERE x.ManagerId = @e AND y.IsActive = 1;
+SELECT COUNT(*) FROM dbo.CalUnitTeam WHERE UserId = @u;",
+        new { e = me.EmployeeId ?? 0, u = me.UserId });
     return Results.Ok(new
     {
         me = new { me.UserId, me.DisplayName, me.Email, me.EmployeeId, me.Roles, me.MustChangePassword, seesAll = me.SeesAll },
@@ -158,6 +159,7 @@ SELECT COUNT(*) FROM dbo.Employees x JOIN dbo.Employees y ON y.ManagerId = x.Id 
         employee = await g.ReadSingleOrDefaultAsync(),
         directReports = await g.ReadSingleAsync<int>(),
         nextLevelReports = await g.ReadSingleAsync<int>(),
+        calibrationUnits = await g.ReadSingleAsync<int>(),
     });
 });
 
@@ -177,6 +179,8 @@ Changes.Map(api);
 Midyear.Map(api);
 LowPerf.Map(api);
 Yearend.Map(api);
+Calibration.Map(api);
+Release.Map(api);
 Notify.Map(api);
 
 app.Map("/api/{**rest}", () => Results.NotFound(new { message = "المسار غير موجود." }));
