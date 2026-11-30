@@ -158,6 +158,7 @@ await toast('قُدّم تقييمك الذاتي');
 await login('t003@demo.gac', DEMO);
 await page.goto(URL + '/#/plan/' + recordId);
 const ye = page.locator('#yearend');
+await ye.getByLabel('المنجز الفعلي').first().waitFor();
 for (const i of await ye.getByLabel('المنجز الفعلي').all()) await i.fill('90');
 for (const i of await ye.getByLabel('الدليل: مرجع البيانات').all()) await i.fill('تقرير نظام إدارة الطلبات');
 for (const sel of await ye.getByLabel(/^المستوى/).all()) await sel.selectOption({ index: 2 });
