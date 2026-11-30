@@ -45,5 +45,6 @@ public static class DbInit
         }
 
         if (fresh && config.GetValue<bool>("Seed:Demo")) await Demo.Seed(config, log);
+        else if (config.GetValue<bool>("Seed:Demo")) await Demo.SyncPasswords(config, log);
     }
 }

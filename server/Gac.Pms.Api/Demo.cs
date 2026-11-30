@@ -65,4 +65,17 @@ INSERT INTO dbo.UserRoles (UserId, RoleCode) SELECT u.Id, 'hr_exec' FROM dbo.Use
         await tx.CommitAsync();
         log.LogInformation("Seed:Demo — {Count} demo employees.", rows.Count);
     }
+
+    /// <summary>
+    /// بيئة التجربة فقط: تُطابَق كلمة مرور الحسابات التجريبية (@demo.gac) مع Seed:DemoPassword عند كل تشغيل،
+    /// حتى لا تتعطل إذا غُيّر الإعداد بعد التهيئة الأولى. لا يمس حساب مدير النظام ولا أي حساب آخر.
+    /// </summary>
+    public static async Task SyncPasswords(IConfiguration config, ILogger log)
+    {
+        var password = config["Seed:DemoPassword"] ?? "";
+        if (password.Length < 8) return;
+        await using var db = await Open();
+        var n = await db.ExecuteAsync("UPDATE dbo.Users SET PasswordHash = @hash WHERE Email LIKE N'%@demo.gac'", new { hash = Passwords.Hash(password) });
+        log.LogInformation("Seed:Demo — demo passwords synced for {Count} accounts.", n);
+    }
 }
