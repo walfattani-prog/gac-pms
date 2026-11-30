@@ -42,6 +42,10 @@ public sealed class World : IAsyncLifetime
         ["N1", "الموظف الجديد", "أخصائي شبكات", "8", "1", "التطبيقات", "M1", "2027-08-15", "active"],
         ["F1", "المدير التنفيذي للمالية", "مدير تنفيذي للشؤون المالية", "14", "3", "", "D1", "2016-01-01", "active"],
         ["O1", "المحاسب", "محاسب", "8", "3", "المحاسبة", "F1", "2019-01-01", "active"],
+        // المرحلة الثانية: موظفان لتغيير الأهداف، ومختص إدارة الأداء
+        ["P4", "أخصائي التغيير المباشر", "أخصائي أول دعم فني", "9", "1", "التطبيقات", "S1", "2019-01-01", "active"],
+        ["P5", "أخصائي طلب التغيير", "أخصائي أول اختبار", "9", "1", "التطبيقات", "S1", "2019-01-01", "active"],
+        ["H1", "مختص إدارة الأداء", "أخصائي أول إدارة أداء", "9", "2", "الأداء", "D1", "2019-01-01", "active"],
     ];
 
     public async Task InitializeAsync()
@@ -60,7 +64,7 @@ public sealed class World : IAsyncLifetime
         foreach (var p in People.Skip(1))
         {
             var (us, ub) = await Send(HttpMethod.Post, "/api/users", Admin, new { email = p[0].ToLowerInvariant() + "@test.gac", displayName = p[1], employeeId = EmployeeIds[p[0]],
-                roles = p[0] == "D1" ? new[] { "deputy" } : Array.Empty<string>(), password = Password, mustChangePassword = false });
+                roles = p[0] == "D1" ? new[] { "deputy" } : p[0] == "H1" ? new[] { "specialist" } : Array.Empty<string>(), password = Password, mustChangePassword = false });
             Assert.True(us == HttpStatusCode.OK, "user: " + ub);
             Tokens[p[0]] = await Login(p[0].ToLowerInvariant() + "@test.gac", Password);
         }
@@ -106,6 +110,21 @@ public sealed class World : IAsyncLifetime
         var (s, b) = await Send(HttpMethod.Get, $"/api/planning/records/{record}", Tokens[no]);
         Assert.True(s == HttpStatusCode.OK, "form: " + b);
         return b;
+    }
+
+    /// <summary>سجل معتمد بأربعة أهداف متساوية: يرسل الموظف، ويعتمد المدير، ويوافق الموظف.</summary>
+    public async Task<int> Approved(string no, string manager)
+    {
+        var id = await RecordOf(no);
+        var form = await Form(no, id);
+        var goals = new[] { Smart(1, 25), Smart(2, 25), Smart(3, 25), Smart(4, 25) };
+        var (s, b) = await Send(HttpMethod.Put, $"/api/planning/records/{id}", Tokens[no], new { goals, devPlan = new[] { Dev(form) }, submit = true });
+        Assert.True(s == HttpStatusCode.OK, b.ToString());
+        var (a, ab) = await Send(HttpMethod.Post, $"/api/planning/records/{id}/approve", Tokens[manager]);
+        Assert.True(a == HttpStatusCode.OK, ab.ToString());
+        var (c, cb) = await Send(HttpMethod.Post, $"/api/planning/records/{id}/consent", Tokens[no]);
+        Assert.True(c == HttpStatusCode.OK, cb.ToString());
+        return id;
     }
 
     public static object Smart(int i, decimal weight) => new

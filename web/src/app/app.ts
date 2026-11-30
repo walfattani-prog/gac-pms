@@ -12,12 +12,13 @@ import { RosterPage } from './pages/roster';
 import { ImportPage } from './pages/import';
 import { UsersPage } from './pages/users';
 import { AuditPage } from './pages/audit';
+import { ChangesPage } from './pages/changes';
 
 interface NavItem { key: string; label: string; icon: string; show: () => boolean; }
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, Icon, HomePage, PlanPage, TeamPage, CompliancePage, CyclePage, RosterPage, ImportPage, UsersPage, AuditPage],
+  imports: [FormsModule, Icon, HomePage, PlanPage, TeamPage, CompliancePage, CyclePage, RosterPage, ImportPage, UsersPage, AuditPage, ChangesPage],
   template: `
 @if (!api.token()) {
   <main class="login">
@@ -97,6 +98,7 @@ interface NavItem { key: string; label: string; icon: string; show: () => boolea
           @case ('import') { <app-import/> }
           @case ('users') { <app-users/> }
           @case ('audit') { <app-audit/> }
+          @case ('changes') { <app-changes [requestId]="arg()"/> }
           @default { <app-home/> }
         }
       </main>
@@ -122,6 +124,7 @@ export class App {
     { key: 'home', label: 'الرئيسية', icon: 'home', show: () => true },
     { key: 'team', label: 'فريقي', icon: 'users', show: () => (this.s.boot()?.directReports ?? 0) + (this.s.boot()?.nextLevelReports ?? 0) > 0 },
     { key: 'compliance', label: 'الالتزام بالتخطيط', icon: 'chart', show: () => this.s.has('admin', 'specialist', 'hr_exec', 'deputy', 'ceo') || (this.s.boot()?.nextLevelReports ?? 0) > 0 },
+    { key: 'changes', label: 'طلبات تغيير الأهداف', icon: 'edit', show: () => this.s.has('admin', 'specialist', 'hr_exec') || (this.s.boot()?.directReports ?? 0) > 0 },
     { key: 'cycle', label: 'إعدادات الدورة', icon: 'target', show: () => this.s.has('admin', 'specialist') },
     { key: 'roster', label: 'المشمولون', icon: 'table', show: () => this.s.has('admin', 'specialist', 'hr_exec', 'ceo') },
     { key: 'import', label: 'استيراد الموظفين', icon: 'tree', show: () => this.s.has('admin', 'specialist') },

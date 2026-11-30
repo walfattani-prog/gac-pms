@@ -13,5 +13,6 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\db\schema.sql" LogicalName="schema.sql" />
     <EmbeddedResource Include="..\..\db\seed.sql" LogicalName="seed.sql" />
+    <EmbeddedResource Include="..\..\db\migrations\*.sql" LogicalName="migrations.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

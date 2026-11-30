@@ -29,6 +29,17 @@ export class Api {
   post<T>(path: string, body?: unknown) { return this.call<T>('POST', path, body ?? {}); }
   put<T>(path: string, body: unknown) { return this.call<T>('PUT', path, body); }
 
+  /** تنزيل ملف محمي برمز الدخول (المرفقات). */
+  async download(path: string, fileName: string) {
+    const t = this.token();
+    const res = await fetch(path, { headers: t ? { Authorization: 'Bearer ' + t } : {} });
+    if (!res.ok) { const d = await res.json().catch(() => null); throw new ApiError(d?.message ?? 'تعذّر تنزيل الملف.', res.status); }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
   private async call<T>(method: string, path: string, body?: unknown, auth = true): Promise<T> {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     const t = this.token();

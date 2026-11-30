@@ -13,7 +13,7 @@ namespace Gac.Pms.Api;
 public static class Planning
 {
     public const string RecordSelect = @"SELECT Id, CycleId, EmployeeId, LevelCode, TitleProfileId, ManagerId, IsIncluded, ForcedExcluded, RewardEligible, SpecialCase,
- InternalOnly, MaxGoals, NoMinGoals, PlanDueDate, OverrideReason, [State], StateAt, ManagerApprovedAt, ApprovedAt, AutoApproved, PlanVersion FROM dbo.CycleEmployees";
+ InternalOnly, MaxGoals, NoMinGoals, PlanDueDate, OverrideReason, [State], StateAt, ManagerApprovedAt, ApprovedAt, AutoApproved, PlanVersion, ChangeExceptionUntil FROM dbo.CycleEmployees";
 
     public static readonly string[] EditableByEmployee = ["not_started", "draft", "returned"];
 
@@ -67,7 +67,10 @@ public static class Planning
             var acting = await ActingFor(db, me);
             if (acting.Count == 0) return Results.Ok(new { direct = Array.Empty<object>(), nextLevel = Array.Empty<object>() });
             const string sel = @"SELECT r.Id, r.EmployeeId, e.FullName, e.JobTitle, e.EmployeeNo, r.LevelCode, r.[State], r.StateAt, r.ManagerId, m.FullName AS ManagerName,
- r.SpecialCase, r.PlanDueDate, r.ManagerApprovedAt, r.AutoApproved, (SELECT COUNT(*) FROM dbo.RecordComments c WHERE c.CycleEmployeeId = r.Id AND c.Kind = 'next_level' AND c.SeenAt IS NULL) AS UnseenNotes
+ r.SpecialCase, r.PlanDueDate, r.ManagerApprovedAt, r.AutoApproved, (SELECT COUNT(*) FROM dbo.RecordComments c WHERE c.CycleEmployeeId = r.Id AND c.Kind = 'next_level' AND c.SeenAt IS NULL) AS UnseenNotes,
+ CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CheckIns k WHERE k.CycleEmployeeId = r.Id AND k.PhaseCode = 'checkin1') THEN 1 ELSE 0 END AS BIT) AS CheckIn1,
+ CAST(CASE WHEN EXISTS (SELECT 1 FROM dbo.CheckIns k WHERE k.CycleEmployeeId = r.Id AND k.PhaseCode = 'checkin2') THEN 1 ELSE 0 END AS BIT) AS CheckIn2,
+ (SELECT TOP 1 q.[State] FROM dbo.GoalChangeRequests q WHERE q.CycleEmployeeId = r.Id AND q.[State] IN ('awaiting_hr', 'returned') ORDER BY q.Id DESC) AS OpenChange
  FROM dbo.CycleEmployees r JOIN dbo.Employees e ON e.Id = r.EmployeeId LEFT JOIN dbo.Employees m ON m.Id = r.ManagerId
  WHERE r.CycleId = @cycleId AND r.IsIncluded = 1 AND ";
             var direct = await db.QueryAsync(sel + "r.ManagerId IN @acting ORDER BY e.FullName", new { cycleId, acting });
@@ -131,7 +134,7 @@ public static class Planning
             await Transition(db, tx, me, r, action, roles.ManagerActingFor, "");
             await Audit(db, tx, me, action == "submit" ? "إرسال الأهداف للمدير" : action == "manager_save" ? "تعديل المدير على الأهداف" : "حفظ مسودة الأهداف",
                 "plan", id, await EmployeeName(db, r.EmployeeId, tx), before, after);
-            if (action == "submit") await Notify.Planning(db, tx, "NT-02M", r, r.ManagerId);
+            if (action == "submit") await Notify.ToManager(db, tx, "NT-02M", r);
             await tx.CommitAsync();
             return Results.Ok(new { state = (await LoadRecord(db, id)).State, issues });
         });
@@ -156,8 +159,12 @@ public static class Planning
             await db.ExecuteAsync("INSERT INTO dbo.RecordComments (CycleEmployeeId, Kind, AuthorUserId, AuthorEmployeeId, [Text]) VALUES (@id, @kind, @u, @e, @text)",
                 new { id, kind, u = me.UserId, e = me.EmployeeId, text }, tx);
             await Audit(db, tx, me, kind == "next_level" ? "ملاحظة مدير المدير" : "ملاحظة على السجل", "plan", id, await EmployeeName(db, r.EmployeeId, tx), after: text);
+            // ملاحظة مدير المدير تصل للمدير المباشر (ولمن فوّضه)، وتظهر في سجله غير مقروءة حتى يفتحه
             if (kind == "next_level")
-                await Notify.Planning(db, tx, "NT-NL", r, r.ManagerId, new() { ["author"] = me.DisplayName, ["note"] = text });
+            {
+                if (r.ManagerId is null) throw Bad("لا يوجد مدير مباشر مسجَّل لهذا الموظف لتصله الملاحظة.");
+                await Notify.ToManager(db, tx, "NT-NL", r, new() { ["author"] = me.DisplayName, ["note"] = text });
+            }
             await tx.CommitAsync();
             return Results.NoContent();
         });
@@ -266,7 +273,7 @@ SELECT Code FROM dbo.ListItems WHERE ListCode = 'dev_priority' AND IsActive = 1;
         return new PlanRules.Context(settings, level, r, year, qual, kpis, comps, elems, methods, prios);
     }
 
-    private static async Task WriteGoals(SqlConnection db, IDbTransaction tx, int id, List<GoalReq> goals, bool hasGoals)
+    public static async Task WriteGoals(SqlConnection db, IDbTransaction tx, int id, List<GoalReq> goals, bool hasGoals)
     {
         await db.ExecuteAsync("DELETE FROM dbo.Goals WHERE CycleEmployeeId = @id", new { id }, tx);
         if (!hasGoals) return;
@@ -279,7 +286,7 @@ SELECT Code FROM dbo.ListItems WHERE ListCode = 'dev_priority' AND IsActive = 1;
  OUTPUT INSERTED.Id VALUES (@id, @kind, @i, @text, @kpi, @qid, @tt, @tv, @dir, @formula, @source, @start, @end, @weight, @details)",
                 new
                 {
-                    id, kind = qual ? "qual" : "smart", i, text = Trunc(Clean(g.Text), 200), kpi = qual ? null : g.KpiId, qid = qual ? g.QualGoalId : null,
+                    id, kind = qual ? "qual" : "smart", i, text = Clean(g.Text), kpi = qual ? null : g.KpiId, qid = qual ? g.QualGoalId : null,
                     tt = qual ? null : g.TargetType, tv = qual ? null : g.TargetValue, dir = qual ? null : g.Direction,
                     formula = qual ? "" : Trunc(Clean(g.Formula), 500), source = qual ? "" : Trunc(Clean(g.DataSource), 300),
                     start = g.StartDate, end = g.EndDate, weight = g.Weight, details = Trunc((g.Details ?? "").Trim(), 1000),
@@ -333,7 +340,7 @@ SELECT Id, SortOrder, CompetencyId, ElementId, CurrentMastery, TargetMastery, Pr
             false);
     }
 
-    private static Task<string> EmployeeName(SqlConnection db, int id, IDbTransaction? tx) =>
+    public static Task<string> EmployeeName(SqlConnection db, int id, IDbTransaction? tx) =>
         db.ExecuteScalarAsync<string>("SELECT FullName FROM dbo.Employees WHERE Id = @id", new { id }, tx)!;
 
     /// <summary>النموذج الكامل للعرض: الموظف، المستوى وعناصره، الأهداف، الجدارات بمؤشراتها، خطة التطوير، الملاحظات، السجل، والصلاحيات.</summary>
@@ -353,7 +360,7 @@ SELECT q.Id, q.Axis, q.Title, q.Description, q.IsInterim FROM dbo.QualGoals q WH
 SELECT k.Id, k.Code, k.Name, k.Kind, k.Unit, k.Target, k.Direction FROM dbo.DeptKpis k JOIN dbo.Employees e ON e.Id = @emp
  WHERE k.CycleId = @c AND k.IsActive = 1 AND k.ExecDeptId = e.ExecDeptId AND (k.DepartmentId IS NULL OR k.DepartmentId = e.DepartmentId) ORDER BY k.Kind, k.Code, k.Name;
 SELECT c.Id, c.Kind, c.[Text], c.CreatedAt, u.DisplayName AS Author, c.SeenAt FROM dbo.RecordComments c JOIN dbo.Users u ON u.Id = c.AuthorUserId WHERE c.CycleEmployeeId = @r ORDER BY c.Id;
-SELECT l.Id, l.Action, l.FromState, l.ToState, l.Note, l.At, ISNULL(u.DisplayName, N'النظام') AS Actor, b.FullName AS OnBehalfOf FROM dbo.WfLog l
+SELECT l.Id, l.Stage, l.Action, l.FromState, l.ToState, l.Note, l.At, ISNULL(u.DisplayName, N'النظام') AS Actor, b.FullName AS OnBehalfOf FROM dbo.WfLog l
  LEFT JOIN dbo.Users u ON u.Id = l.ActorUserId LEFT JOIN dbo.Employees b ON b.Id = l.OnBehalfOfEmployeeId WHERE l.CycleEmployeeId = @r ORDER BY l.Id;
 SELECT ConsentDays FROM dbo.CycleSettings WHERE CycleId = @c;
 SELECT ClosesOn FROM dbo.CyclePhases WHERE CycleId = @c AND Code = 'planning';",
@@ -391,6 +398,9 @@ SELECT ClosesOn FROM dbo.CyclePhases WHERE CycleId = @c AND Code = 'planning';",
             standards = level?.HasStandards == true ? standards.Select(s => new { s.Id, s.Name, levels = stdLevels.Where(l => l.StandardId == s.Id).Select(l => new { l.Level, l.Text }) }) : null,
             qualBank = level?.IsLeader == true ? qual : null,
             kpis, goals = current.Goals, devPlan = current.DevPlan, comments, log, issues, consentDeadline, planningClosesOn = r.PlanDueDate ?? closes,
+            change = await Changes.Info(db, me, r, roles, level?.HasGoals == true),
+            versions = await Changes.Versions(db, r.Id),
+            checkIns = await Changes.CheckIns(db, r, roles),
             can = new
             {
                 edit = editable,

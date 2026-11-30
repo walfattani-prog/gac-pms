@@ -89,6 +89,9 @@ public sealed class Jobs(IConfiguration cfg, ILogger<Jobs> log, Mailer mailer) :
             }
         }
 
+        // المرحلة الثانية: المراجعات الدورية، ونهاية التعديل المباشر، وطلبات التغيير بلا قرار
+        reminders += await Changes.Reminders(db);
+
         // البريد المعلَّق: لكل إشعار لم يُرسل بعد إلى موظف له بريد
         var emailed = 0;
         if (mailer?.Configured == true)

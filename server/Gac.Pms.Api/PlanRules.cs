@@ -60,8 +60,8 @@ public static class PlanRules
                 }
                 if (g.Kind != "smart") { Add("BR-PLN-03", $"{n}: نوع الهدف غير معروف."); continue; }
                 var text = Core.Clean(g.Text);
+                // لا حد أقصى لطول نص الهدف (قرار 30 نوفمبر 2026)؛ يبقى الإعداد GoalTextMax في المخطط دون أثر.
                 if (text == "") Add("BR-PLN-03", $"{n}: نص الهدف إلزامي.");
-                else if (text.Length > s.GoalTextMax) Add("BR-PLN-03", $"{n}: نص الهدف {text.Length} حرفاً، والحد الأقصى {s.GoalTextMax}.");
                 if (g.KpiId is int k && !c.ScopeKpis.Contains(k)) Add("BR-PLN-03", $"{n}: المؤشر المرتبط ليس من مؤشرات الإدارة.");
                 var binary = g.TargetType == "binary";
                 if (g.TargetType is not ("pct" or "count" or "amount" or "time" or "binary")) Add("BR-PLN-03", $"{n}: اختر نوع المستهدف.");

@@ -23,12 +23,27 @@ interface Form {
   kpis: { id: number; code: string; name: string; kind: string; unit: string; target: number | null }[];
   goals: Goal[]; devPlan: DevItem[];
   comments: { id: number; kind: string; text: string; createdAt: string; author: string }[];
-  log: { id: number; action: string; fromState: string; toState: string; note: string; at: string; actor: string; onBehalfOf: string | null }[];
+  log: { id: number; stage: string; action: string; fromState: string; toState: string; note: string; at: string; actor: string; onBehalfOf: string | null }[];
   issues: Issue[]; consentDeadline: string | null; planningClosesOn: string | null;
+  change: {
+    mode: 'direct' | 'request' | 'closed'; why: string | null; directUntil: string; exception: boolean; exceptionUntil: string | null;
+    openRequest: { id: number; state: string; submittedAt: string; reason: string; decisionNote: string } | null; requests: number;
+    canChange: boolean; canUpdate: boolean; canGrantException: boolean;
+  };
+  versions: { versionNo: number; kind: string; reason: string; createdAt: string; approvedBy: string | null; requestedBy: string | null; changeRequestId: number | null;
+    changes: { goal: number; field: string; before: string | null; after: string | null }[] }[];
+  checkIns: { phase: string; name: string; opensOn: string; closesOn: string; started: boolean; canEdit: boolean;
+    note: { meetingDate: string | null; progress: string; note: string; updatedAt: string; author: string } | null }[];
   can: { edit: boolean; submit: boolean; approve: boolean; return: boolean; consent: boolean; comment: boolean; nextLevel: boolean; reopen: boolean; actingFor: number | null };
 }
 
 const MASTERY = ['', 'مبتدئ', 'متوسط', 'متقن', 'متقدم'];
+const PROGRESS = [{ code: 'on_track', name: 'على المسار', badge: 'ok' }, { code: 'at_risk', name: 'معرّض للتأخر', badge: 'warn' }, { code: 'off_track', name: 'متأخر', badge: 'lock' }];
+const CHANGE_ACTIONS: Record<string, string> = {
+  direct: 'تعديل مباشر على الأهداف', submit: 'رفع طلب تغيير', resubmit: 'إعادة رفع طلب التغيير', approve: 'اعتماد طلب التغيير',
+  reject: 'رفض طلب التغيير', return: 'إعادة طلب التغيير للمدير', withdraw: 'سحب طلب التغيير',
+};
+interface Attachment { fileName: string; contentType: string; base64: string; }
 
 @Component({
   selector: 'app-plan',
@@ -77,69 +92,104 @@ const MASTERY = ['', 'مبتدئ', 'متوسط', 'متقن', 'متقدم'];
           <div class="goal-head">
             <span class="num">{{ i + 1 }}</span>
             <b class="grow">{{ g.kind === 'qual' ? 'هدف نوعي' : 'هدف ذكي' }}</b>
-            <label class="field" style="width:110px">الوزن %<input type="number" min="0" max="100" [(ngModel)]="g.weight" [disabled]="!f.can.edit" (ngModelChange)="touch()"></label>
-            @if (f.can.edit) { <button class="btn sm danger" (click)="remove(i)">حذف</button> }
+            <label class="field" style="width:110px">الوزن %<input type="number" min="0" max="100" [(ngModel)]="g.weight" [disabled]="!goalsEditable()" (ngModelChange)="touch()"></label>
+            @if (goalsEditable()) { <button class="btn sm danger" (click)="remove(i)">حذف</button> }
           </div>
           @if (g.kind === 'qual') {
             <label class="field">الهدف من البنك
-              <select [(ngModel)]="g.qualGoalId" [disabled]="!f.can.edit" (ngModelChange)="touch()">
+              <select [(ngModel)]="g.qualGoalId" [disabled]="!goalsEditable()" (ngModelChange)="touch()">
                 <option [ngValue]="null">اختر من بنك الأهداف النوعية…</option>
                 @for (q of f.qualBank ?? []; track q.id) { <option [ngValue]="q.id">{{ q.axis }} — {{ q.title }}{{ q.isInterim ? ' (مؤقت)' : '' }}</option> }
               </select>
             </label>
             @if (qual(g.qualGoalId); as q) { <p class="body">{{ q.description || 'يُقيَّم بالمقياس الوصفي للسلوك القيادي.' }}</p> }
           } @else {
-            <label class="field">نص الهدف <small>(يبدأ بفعل، 100 حرف بحد أقصى)</small><input maxlength="100" [(ngModel)]="g.text" [disabled]="!f.can.edit" (ngModelChange)="touch()"></label>
+            <label class="field">نص الهدف <small>(يبدأ بفعل)</small><textarea rows="2" [(ngModel)]="g.text" [disabled]="!goalsEditable()" (ngModelChange)="touch()"></textarea></label>
             <div class="grid3">
               <label class="field">المؤشر المرتبط
-                <select [(ngModel)]="g.kpiId" [disabled]="!f.can.edit">
+                <select [(ngModel)]="g.kpiId" [disabled]="!goalsEditable()">
                   <option [ngValue]="null">بلا مؤشر</option>
                   @for (k of f.kpis; track k.id) { <option [ngValue]="k.id">{{ k.code ? k.code + ' · ' : '' }}{{ k.name }}</option> }
                 </select>
               </label>
               <label class="field">نوع المستهدف
-                <select [(ngModel)]="g.targetType" [disabled]="!f.can.edit" (ngModelChange)="touch()">
+                <select [(ngModel)]="g.targetType" [disabled]="!goalsEditable()" (ngModelChange)="touch()">
                   <option [ngValue]="null">اختر…</option>
                   @for (t of s.list('target_type'); track t.code) { <option [ngValue]="t.code">{{ t.name }}</option> }
                 </select>
               </label>
               @if (g.targetType !== 'binary') {
-                <label class="field">القيمة المستهدفة<input type="number" [(ngModel)]="g.targetValue" [disabled]="!f.can.edit" (ngModelChange)="touch()"></label>
+                <label class="field">القيمة المستهدفة<input type="number" [(ngModel)]="g.targetValue" [disabled]="!goalsEditable()" (ngModelChange)="touch()"></label>
                 <label class="field">اتجاه المؤشر
-                  <select [(ngModel)]="g.direction" [disabled]="!f.can.edit">
+                  <select [(ngModel)]="g.direction" [disabled]="!goalsEditable()">
                     <option [ngValue]="null">اختر…</option><option value="up">الأعلى أفضل</option><option value="down">الأقل أفضل</option><option value="change">نسبة تغيير</option>
                   </select>
                 </label>
               }
-              <label class="field">تاريخ البداية<input type="date" [(ngModel)]="g.startDate" [disabled]="!f.can.edit"></label>
-              <label class="field">تاريخ النهاية<input type="date" [(ngModel)]="g.endDate" [disabled]="!f.can.edit"></label>
+              <label class="field">تاريخ البداية<input type="date" [(ngModel)]="g.startDate" [disabled]="!goalsEditable()"></label>
+              <label class="field">تاريخ النهاية<input type="date" [(ngModel)]="g.endDate" [disabled]="!goalsEditable()"></label>
             </div>
             <div class="grid2">
-              @if (g.targetType !== 'binary') { <label class="field">معادلة القياس<input [(ngModel)]="g.formula" [disabled]="!f.can.edit"></label> }
-              <label class="field">مصدر البيانات<input [(ngModel)]="g.dataSource" [disabled]="!f.can.edit"></label>
+              @if (g.targetType !== 'binary') { <label class="field">معادلة القياس<input [(ngModel)]="g.formula" [disabled]="!goalsEditable()"></label> }
+              <label class="field">مصدر البيانات<input [(ngModel)]="g.dataSource" [disabled]="!goalsEditable()"></label>
             </div>
             @if (g.targetType === 'binary' || g.targetValue === 0) {
               <div class="stack">
                 <span class="hint">هدف ثنائي أو مستهدفه صفر: عرّف جدولاً يربط النتيجة بالمستوى (BR-CAL-03).</span>
                 @for (o of g.outcomes; track $index; let j = $index) {
                   <div class="inline">
-                    <input [(ngModel)]="o.outcome" placeholder="النتيجة" [disabled]="!f.can.edit">
-                    <select class="mini" [(ngModel)]="o.level" [disabled]="!f.can.edit">@for (l of [1,2,3,4,5]; track l) { <option [ngValue]="l">{{ l }} — {{ label('goal', l) }}</option> }</select>
-                    @if (f.can.edit) { <button class="btn sm" (click)="g.outcomes.splice(j, 1)">حذف</button> }
+                    <input [(ngModel)]="o.outcome" placeholder="النتيجة" [disabled]="!goalsEditable()">
+                    <select class="mini" [(ngModel)]="o.level" [disabled]="!goalsEditable()">@for (l of [1,2,3,4,5]; track l) { <option [ngValue]="l">{{ l }} — {{ label('goal', l) }}</option> }</select>
+                    @if (goalsEditable()) { <button class="btn sm" (click)="g.outcomes.splice(j, 1)">حذف</button> }
                   </div>
                 }
-                @if (f.can.edit) { <div><button class="btn sm ghost" (click)="g.outcomes.push({ outcome: '', level: 3 })">إضافة نتيجة</button></div> }
+                @if (goalsEditable()) { <div><button class="btn sm ghost" (click)="g.outcomes.push({ outcome: '', level: 3 })">إضافة نتيجة</button></div> }
               </div>
             }
-            <label class="field">تفاصيل (اختياري): الموارد والدعم وطرق التحقيق<textarea rows="2" [(ngModel)]="g.details" [disabled]="!f.can.edit"></textarea></label>
+            <label class="field">تفاصيل (اختياري): الموارد والدعم وطرق التحقيق<textarea rows="2" [(ngModel)]="g.details" [disabled]="!goalsEditable()"></textarea></label>
           }
         </div>
       } @empty { <p class="empty">لا أهداف بعد.</p> }
-      @if (f.can.edit) {
+      @if (goalsEditable()) {
         <footer>
           <button class="btn ghost" (click)="addSmart()">إضافة هدف ذكي</button>
           @if (f.level?.isLeader) { <button class="btn ghost" (click)="addQual()">إضافة هدف نوعي من البنك</button> }
         </footer>
+      }
+    </article>
+  }
+
+  <!-- تغيير الأهداف بعد اعتمادها (PR-04) -->
+  @if (f.level?.hasGoals && f.record.state === 'approved') {
+    <article class="card" id="change">
+      <header class="row-head"><h2>تغيير الأهداف</h2>
+        @if (f.change.openRequest; as q) { <button class="btn sm" (click)="s.go('changes', q.id)">طلب #{{ q.id }} — {{ s.stageStateName('change', q.state) }}</button> }
+      </header>
+      @if (f.change.mode === 'direct') {
+        <p class="sub">حتى {{ date(f.change.directUntil) }} يعدّل المدير المباشر الأهداف مباشرة، ويتحقق النظام من القواعد ويُبلَّغ الموظف، ويُحفظ إصدار جديد (BR-CHG-01).</p>
+      } @else if (f.change.mode === 'request') {
+        <p class="sub">انتهت فترة التعديل المباشر في {{ date(f.change.directUntil) }}. يُرفع التغيير طلباً بالأسباب والمرفقات يعتمده مختص إدارة الأداء، وتبقى الأهداف الحالية نافذة حتى الاعتماد (BR-CHG-02).@if (f.change.exception) { <b> استثناء من الموارد البشرية حتى {{ date(f.change.exceptionUntil) }}.</b> }</p>
+      } @else { <p class="sub">{{ f.change.why }}</p> }
+      @if (f.change.openRequest?.state === 'returned') {
+        <div class="issues soft"><b>أُعيد الطلب للتعديل:</b> {{ f.change.openRequest?.decisionNote }}</div>
+      }
+      @if (changing()) {
+        <label class="field">سبب التغيير ومبرراته (إلزامي)<textarea rows="3" [(ngModel)]="changeReason"></textarea></label>
+        @if (f.change.mode === 'request' || changing() === 'update') {
+          <label class="field">المرفقات <small>(PDF أو Word أو Excel أو PowerPoint أو صور، 5 ميجابايت للملف، 5 ملفات بحد أقصى)</small>
+            <input type="file" multiple accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg" (change)="pickFiles($event)"></label>
+          @if (files.length) { <p class="muted">@for (x of files; track x.fileName) { {{ x.fileName }}@if (!$last) {، } }</p> }
+        }
+        <div class="inline">
+          <button class="btn primary" (click)="submitChange()" [disabled]="busy() || !changeReason.trim()">{{ f.change.mode === 'direct' && changing() === 'new' ? 'حفظ التعديل وإبلاغ الموظف' : changing() === 'update' ? 'إعادة رفع الطلب' : 'رفع طلب التغيير' }}</button>
+          <button class="btn" (click)="cancelChange()" [disabled]="busy()">إلغاء</button>
+        </div>
+      } @else {
+        <div class="inline">
+          @if (f.change.canChange) { <button class="btn primary" (click)="startChange()">{{ f.change.mode === 'direct' ? 'تعديل الأهداف' : 'طلب تغيير الأهداف' }}</button> }
+          @if (f.change.canUpdate) { <button class="btn primary" (click)="startUpdate()">تحديث الطلب المُعاد</button> }
+          @if (f.change.canGrantException) { <button class="btn" (click)="grantException()">منح استثناء لرفع طلب تغيير</button> }
+        </div>
       }
     </article>
   }
@@ -224,6 +274,57 @@ const MASTERY = ['', 'مبتدئ', 'متوسط', 'متقن', 'متقدم'];
     </article>
   }
 
+  <!-- المراجعات الدورية (PR-03) -->
+  @if (f.checkIns.length && f.record.state !== 'not_required') {
+    <article class="card">
+      <header><h2>المراجعات الدورية</h2></header>
+      <p class="sub">موصى بها ولا توقف أي مرحلة: يناقش المدير التقدم مع الموظف في مارس وسبتمبر ويسجّل ملاحظة اختيارية (BR-CHK-01). وإن ظهرت حاجة لتعديل الأهداف فمن «تغيير الأهداف».</p>
+      <div class="grid2">
+        @for (c of f.checkIns; track c.phase) {
+          <div class="goal-card">
+            <div class="goal-head"><b class="grow">{{ c.name }}</b><span class="muted">{{ date(c.opensOn) }} – {{ date(c.closesOn) }}</span>
+              @if (c.note) { <span class="badge {{ progressBadge(c.note.progress) }}">{{ progressName(c.note.progress) }}</span> }</div>
+            @if (c.canEdit) {
+              <div class="grid2">
+                <label class="field">تاريخ الاجتماع<input type="date" [(ngModel)]="ck[c.phase].meetingDate"></label>
+                <label class="field">تقدير التقدم
+                  <select [(ngModel)]="ck[c.phase].progress"><option value="">اختر…</option>@for (p of progresses; track p.code) { <option [value]="p.code">{{ p.name }}</option> }</select>
+                </label>
+              </div>
+              <label class="field">الملاحظة<textarea rows="3" [(ngModel)]="ck[c.phase].note"></textarea></label>
+              <div><button class="btn" (click)="saveCheckin(c.phase)" [disabled]="busy() || !ck[c.phase].note.trim() || !ck[c.phase].progress">{{ c.note ? 'تحديث الملاحظة' : 'حفظ الملاحظة' }}</button></div>
+            } @else if (c.note) {
+              <p>{{ c.note.note }}</p>
+              <p class="muted">{{ c.note.author }}@if (c.note.meetingDate) { · الاجتماع {{ date(c.note.meetingDate) }} } · {{ date(c.note.updatedAt) }}</p>
+            } @else { <p class="muted">{{ c.started ? 'لم تُسجَّل ملاحظة.' : 'لم يبدأ موعدها.' }}</p> }
+          </div>
+        }
+      </div>
+    </article>
+  }
+
+  <!-- سجل إصدارات الأهداف (BR-CHG-04) -->
+  @if (f.versions.length) {
+    <article class="card">
+      <header><h2>سجل إصدارات الأهداف</h2></header>
+      <ul class="timeline">
+        @for (v of f.versions; track v.versionNo) {
+          <li>
+            <b>الإصدار {{ v.versionNo }} — {{ versionKind(v.kind) }}</b>
+            <span>{{ v.reason }}</span>
+            <span class="muted">طلبه {{ v.requestedBy || '—' }} · اعتمده {{ v.approvedBy || '—' }} · {{ date(v.createdAt) }}@if (v.changeRequestId) { · <a href="#/changes/{{ v.changeRequestId }}">طلب #{{ v.changeRequestId }}</a> }</span>
+            @if (v.changes.length) {
+              <div class="table-wrap"><table class="diff">
+                <thead><tr><th>الهدف</th><th>الحقل</th><th>قبل</th><th>بعد</th></tr></thead>
+                <tbody>@for (c of v.changes; track $index) { <tr><td>{{ c.goal }}</td><td>{{ c.field }}</td><td class="muted">{{ c.before ?? '—' }}</td><td>{{ c.after ?? '—' }}</td></tr> }</tbody>
+              </table></div>
+            }
+          </li>
+        }
+      </ul>
+    </article>
+  }
+
   <!-- الملاحظات والسجل -->
   <div class="grid2">
     <article class="card">
@@ -241,7 +342,7 @@ const MASTERY = ['', 'مبتدئ', 'متوسط', 'متقن', 'متقدم'];
       <header><h2>سجل الإجراءات</h2></header>
       <ul class="timeline">
         @for (l of f.log; track l.id) {
-          <li><b>{{ s.stateName(l.toState) }}</b><span>{{ l.actor }}@if (l.onBehalfOf) { نيابةً عن {{ l.onBehalfOf }} }@if (l.note) { — {{ l.note }} }</span><span class="muted">{{ date(l.at) }}</span></li>
+          <li><b>{{ l.stage === 'change' ? changeLabel(l.action) : s.stateName(l.toState) }}</b><span>{{ l.actor }}@if (l.onBehalfOf) { نيابةً عن {{ l.onBehalfOf }} }@if (l.note) { — {{ l.note }} }</span><span class="muted">{{ date(l.at) }}</span></li>
         } @empty { <li class="muted">لا إجراءات بعد.</li> }
       </ul>
     </article>
@@ -275,6 +376,11 @@ export class PlanPage {
   goals: Goal[] = [];
   dev: DevItem[] = [];
   note = '';
+  readonly changing = signal<'new' | 'update' | null>(null);
+  changeReason = '';
+  files: Attachment[] = [];
+  ck: Record<string, { meetingDate: string; progress: string; note: string }> = {};
+  readonly progresses = PROGRESS;
   readonly date = fmtDate;
   readonly smart = ['محدد: واضح ويبدأ بفعل', 'قابل للقياس: له مؤشر ومعادلة ومصدر بيانات', 'قابل للتحقيق: صعب لكن في المتناول', 'ذو صلة: مرتبط بأهداف الإدارة والهيئة', 'مقيد بزمن: مدته لا تقل عن 3 أشهر داخل الدورة'];
   readonly total = computed(() => { this.rev(); return Math.round(this.goals.reduce((a, g) => a + (+g.weight || 0), 0) * 100) / 100; });
@@ -291,12 +397,19 @@ export class PlanPage {
   qual(id: number | null) { return this.f()?.qualBank?.find(q => q.id === id) ?? null; }
   elementsOf(cid: number | null) { return this.f()?.competencies.find(c => c.id === cid)?.elements ?? []; }
   touch() { this.dirty.set(true); this.rev.update(v => v + 1); }
+  goalsEditable() { return !!this.f()?.can.edit || this.changing() !== null; }
+  progressName(c: string) { return PROGRESS.find(p => p.code === c)?.name ?? c; }
+  progressBadge(c: string) { return PROGRESS.find(p => p.code === c)?.badge ?? ''; }
+  versionKind(k: string) { return k === 'direct' ? 'تعديل مباشر من المدير' : k === 'request' ? 'طلب تغيير معتمد' : 'اعتماد التخطيط'; }
+  changeLabel(a: string) { return CHANGE_ACTIONS[a] ?? a; }
 
   async load(id: number) {
     try {
       const f = await this.api.get<Form>(`/api/planning/records/${id}`);
       this.goals = f.goals.map(g => ({ ...g, startDate: g.startDate?.slice(0, 10) ?? null, endDate: g.endDate?.slice(0, 10) ?? null, outcomes: g.outcomes ?? [] }));
       this.dev = f.devPlan.map(d => ({ ...d, methods: [...(d.methods ?? [])] }));
+      this.ck = Object.fromEntries(f.checkIns.map(c => [c.phase, { meetingDate: c.note?.meetingDate?.slice(0, 10) ?? '', progress: c.note?.progress ?? '', note: c.note?.note ?? '' }]));
+      this.changing.set(null); this.changeReason = ''; this.files = [];
       this.f.set(f); this.dirty.set(false); this.lastIssues.set(null); this.rev.update(v => v + 1);
     } catch (e) { this.err.set(e instanceof Error ? e.message : 'تعذّر فتح السجل.'); }
   }
@@ -354,6 +467,72 @@ export class PlanPage {
     this.busy.set(true);
     try { await this.api.post(`/api/planning/records/${this.recordId()}/comments`, { text: this.note }); this.note = ''; this.s.say('أُرسلت الملاحظة.'); await this.load(this.recordId()!); }
     catch (e) { this.handle(e); } finally { this.busy.set(false); }
+  }
+
+  // ---------------------------------------------------------------- تغيير الأهداف (PR-04)
+  startChange() { this.changing.set('new'); this.changeReason = ''; this.files = []; this.lastIssues.set(null); }
+
+  async startUpdate() {
+    const rid = this.f()?.change.openRequest?.id;
+    if (!rid) return;
+    try {
+      const q = await this.api.get<{ proposed: Goal[]; reason: string }>(`/api/changes/${rid}`);
+      this.goals = q.proposed.map(g => ({ ...g, startDate: g.startDate?.slice(0, 10) ?? null, endDate: g.endDate?.slice(0, 10) ?? null, outcomes: g.outcomes ?? [] }));
+      this.changeReason = q.reason; this.files = [];
+      this.changing.set('update'); this.rev.update(v => v + 1);
+    } catch (e) { this.s.fail(e); }
+  }
+
+  cancelChange() { this.load(this.recordId()!); }
+
+  async pickFiles(ev: Event) {
+    const input = ev.target as HTMLInputElement;
+    const list = Array.from(input.files ?? []);
+    const read = (f: File) => new Promise<Attachment>((ok, bad) => {
+      const r = new FileReader();
+      r.onload = () => ok({ fileName: f.name, contentType: f.type, base64: String(r.result).split(',')[1] ?? '' });
+      r.onerror = () => bad(r.error);
+      r.readAsDataURL(f);
+    });
+    try {
+      if (list.some(f => f.size > 5 * 1024 * 1024)) { this.s.say('حجم الملف يتجاوز 5 ميجابايت.', true); input.value = ''; return; }
+      this.files = await Promise.all(list.map(read));
+      this.rev.update(v => v + 1);
+    } catch { this.s.say('تعذّرت قراءة الملف.', true); }
+  }
+
+  async submitChange() {
+    const f = this.f()!;
+    const body = { goals: this.payload(false).goals, reason: this.changeReason, attachments: this.files };
+    this.busy.set(true);
+    try {
+      if (this.changing() === 'update') {
+        await this.api.put(`/api/changes/${f.change.openRequest!.id}`, body);
+        this.s.say('أُعيد رفع الطلب إلى مختص إدارة الأداء.');
+      } else {
+        const r = await this.api.post<{ mode: string }>(`/api/planning/records/${f.record.id}/changes`, body);
+        this.s.say(r.mode === 'direct' ? 'عُدّلت الأهداف وأُبلغ الموظف.' : 'رُفع الطلب إلى مختص إدارة الأداء، والأهداف الحالية نافذة حتى اعتماده.');
+      }
+      await this.load(f.record.id);
+    } catch (e) { this.handle(e); } finally { this.busy.set(false); }
+  }
+
+  async grantException() {
+    const reason = prompt('سبب الاستثناء (إلزامي):');
+    if (!reason?.trim()) return;
+    try { await this.api.post(`/api/planning/records/${this.recordId()}/change-exception`, { reason }); this.s.say('مُنح استثناء لخمسة أيام عمل.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); }
+  }
+
+  // ---------------------------------------------------------------- المراجعات الدورية (PR-03)
+  async saveCheckin(phase: string) {
+    const c = this.ck[phase];
+    this.busy.set(true);
+    try {
+      await this.api.put(`/api/planning/records/${this.recordId()}/checkins/${phase}`, { meetingDate: c.meetingDate || null, progress: c.progress, note: c.note });
+      this.s.say('حُفظت ملاحظة المراجعة.');
+      await this.load(this.recordId()!);
+    } catch (e) { this.s.fail(e); } finally { this.busy.set(false); }
   }
 
   private handle(e: unknown) {

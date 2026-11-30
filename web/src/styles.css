@@ -800,3 +800,9 @@ td input, td select { min-height: 34px; padding: 4px 8px; }
 .num-in { width: 90px !important; }
 .mastery { display: inline-grid; place-items: center; min-width: 26px; height: 22px; border-radius: 6px; background: var(--primary-10); color: var(--primary); font-weight: 700; font-size: .78rem; }
 @media print { .side, .top, .actions-bar, .skip { display: none !important; } .shell { display: block; } }
+
+/* المرحلة الثانية: تغيير الأهداف والمراجعات الدورية */
+.goal-list { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; line-height: 1.6; }
+table.diff { font-size: 13px; }
+table.diff td { vertical-align: top; white-space: normal; word-break: break-word; }
+.timeline .table-wrap { margin-top: 6px; }

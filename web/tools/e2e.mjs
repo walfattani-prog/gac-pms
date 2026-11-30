@@ -109,9 +109,25 @@ await shot('07-plan-approved');
 const f = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/records/${recordId}`);
 if (f.record.state !== 'approved') fail('expected approved, got ' + f.record.state);
 
+// المرحلة الثانية: المشرف يعدّل الأهداف المعتمدة مباشرة خلال الربع الأول، فيُحفظ إصدار جديد ويُبلَّغ الموظف
+await login('t003@demo.gac', DEMO);
+await page.goto(URL + '/#/plan/' + recordId);
+await page.getByRole('button', { name: 'تعديل الأهداف' }).click();
+const first = page.locator('.goal-card.smart').first();
+await first.getByLabel('نص الهدف').fill('رفع نسبة إنجاز طلبات التطوير في وقتها المحدد مع توثيق أسباب أي تأخير ومعالجتها مع الجهة الطالبة قبل نهاية كل ربع');
+await page.getByLabel(/سبب التغيير/).fill('توسيع نطاق الهدف ليشمل معالجة أسباب التأخير.');
+await shot('16-direct-change');
+await page.getByRole('button', { name: 'حفظ التعديل وإبلاغ الموظف' }).click();
+await toast('عُدّلت الأهداف');
+await page.getByRole('heading', { name: 'سجل إصدارات الأهداف' }).waitFor();
+await page.getByRole('heading', { name: 'المراجعات الدورية' }).scrollIntoViewIfNeeded();
+await shot('17-versions');
+const f2 = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/records/${recordId}`);
+if (f2.record.planVersion !== 2 || f2.versions[0].kind !== 'direct') fail('expected version 2 from a direct change');
+
 // صفحات الإدارة
 await login(...ADMIN);
-for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit']]) {
+for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes']]) {
   await page.goto(URL + '/#/' + p);
   await page.waitForTimeout(800);
   await shot(n);

@@ -107,7 +107,7 @@ INSERT INTO dbo.TitleCompetencies (TitleProfileId, CompetencyId, Mastery) SELECT
             if (r.MinGoalWeight <= 0 || r.MinGoalWeight * r.MinGoals > 100) throw Bad("الحد الأدنى لوزن الهدف غير صحيح.");
             if (r.ConsentDays < 1 || r.ConsentReminderDay < 1 || r.ConsentReminderDay > r.ConsentDays) throw Bad("مهلة الموافقة وتذكيرها غير صحيحين.");
             if (r.EndDate <= r.StartDate) throw Bad("تاريخ نهاية الدورة قبل بدايتها.");
-            if (r.MinQualGoals < 0 || r.MinGoalMonths < 1 || r.ActionReminderDays < 1 || r.NewHirePlanDays < 1 || r.GoalTextMax < 20 || r.DevGoalMax < 20 || r.DevMethodsMax < 1)
+            if (r.MinQualGoals < 0 || r.MinGoalMonths < 1 || r.ActionReminderDays < 1 || r.NewHirePlanDays < 1 || r.DevGoalMax < 20 || r.DevMethodsMax < 1)
                 throw Bad("قيمة غير صحيحة في الإعدادات.");
             var before = await db.QuerySingleAsync<SettingsRow>("SELECT * FROM dbo.CycleSettings WHERE CycleId = @id", new { id }, tx);
             await db.ExecuteAsync(@"UPDATE dbo.CycleSettings SET MinGoals = @MinGoals, MaxGoals = @MaxGoals, MinGoalWeight = @MinGoalWeight, MinQualGoals = @MinQualGoals, MinGoalMonths = @MinGoalMonths,

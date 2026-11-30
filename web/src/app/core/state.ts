@@ -49,6 +49,7 @@ export class State {
   list(code: string) { return (this.boot()?.lists ?? []).filter(l => l.listCode === code); }
   listName(code: string, item: string | null | undefined) { return this.list(code).find(l => l.code === item)?.name ?? item ?? ''; }
   scale(code: string) { return (this.boot()?.scales ?? []).filter(s => s.scaleCode === code); }
+  stageStateName(stage: string, code: string) { return this.boot()?.states.find(s => s.stage === stage && s.code === code)?.name ?? code; }
   stateName(code: string) { return this.boot()?.states.find(s => s.stage === 'planning' && s.code === code)?.name ?? code; }
   execName(id: number | null | undefined) { return this.boot()?.execDepts.find(e => e.id === id)?.shortName ?? ''; }
   deptName(id: number | null | undefined) { return this.boot()?.departments.find(d => d.id === id)?.name ?? ''; }
@@ -62,6 +63,7 @@ export class State {
 }
 
 export const STATE_BADGE: Record<string, string> = {
+  awaiting_hr: 'lock', rejected: 'warn', withdrawn: '',
   not_started: '', draft: 'info', returned: 'warn', awaiting_manager: 'lock', awaiting_consent: 'info', approved: 'ok', not_required: '',
 };
 

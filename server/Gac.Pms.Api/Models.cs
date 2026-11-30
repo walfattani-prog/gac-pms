@@ -45,6 +45,10 @@ public record GoalReq(string Kind, string? Text, int? KpiId, int? QualGoalId, st
 public record DevItemReq(int? CompetencyId, int? ElementId, int? CurrentMastery, int? TargetMastery, string? Priority, string? DevGoal,
     List<string>? Methods, string? Activity, string? Measure, int? TargetQuarter, string? Resources);
 public record PlanReq(List<GoalReq>? Goals, List<DevItemReq>? DevPlan, bool Submit);
+public record AttachmentReq(string? FileName, string? ContentType, string? Base64);
+public record ChangeReq(List<GoalReq>? Goals, string? Reason, List<AttachmentReq>? Attachments);
+public record DecisionReq(string? Decision, string? Note);
+public record CheckInReq(DateTime? MeetingDate, string? Progress, string? Note);
 
 // ---------------------------------------------------------------- الصفوف
 public class ExecDeptRow { public int Id { get; set; } public int SectorId { get; set; } public string Name { get; set; } = ""; public string ShortName { get; set; } = ""; public int SortOrder { get; set; } }
@@ -122,6 +126,7 @@ public class RecordRow
     public DateTime? ApprovedAt { get; set; }
     public bool AutoApproved { get; set; }
     public int PlanVersion { get; set; }
+    public DateTime? ChangeExceptionUntil { get; set; }
 }
 
 public class GoalRow

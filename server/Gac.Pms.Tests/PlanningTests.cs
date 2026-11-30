@@ -79,6 +79,12 @@ public sealed class PlanningTests(World w)
         var supForm = await w.Form("S1", id);
         Assert.True(supForm.GetProperty("can").GetProperty("approve").GetBoolean());
         Assert.Contains(supForm.GetProperty("comments").EnumerateArray(), c => c.GetProperty("kind").GetString() == "next_level");
+        // ملاحظة مدير المدير تصل للمدير المباشر إشعاراً، ولا تصل للموظف
+        var (_, supNotes) = await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens["S1"]);
+        Assert.Contains(supNotes.EnumerateArray(), n => n.GetProperty("code").GetString() == "NT-NL" && n.GetProperty("cycleEmployeeId").GetInt32() == id
+            && n.GetProperty("body").GetString()!.Contains("اربط الهدف الأول"));
+        var (_, empNotes) = await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens["P1"]);
+        Assert.DoesNotContain(empNotes.EnumerateArray(), n => n.GetProperty("code").GetString() == "NT-NL");
 
         // الإعادة تتطلب سبباً
         var (rs, _) = await w.Send(HttpMethod.Post, $"/api/planning/records/{id}/return", w.Tokens["S1"], new { reason = "" });

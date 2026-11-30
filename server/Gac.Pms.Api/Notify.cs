@@ -36,6 +36,20 @@ public static class Notify
         await Send(db, tx, code, recipient, r.Id, vars, dedup);
     }
 
+    /// <summary>
+    /// إشعار المدير المباشر للسجل، ومعه من فوّضه المدير خلال فترة التفويض، حتى لا يفوت المفوَّضَ إليه ما يصل للمدير.
+    /// </summary>
+    public static async Task ToManager(SqlConnection db, IDbTransaction? tx, string code, RecordRow r, Dictionary<string, string>? extra = null, string? dedup = null)
+    {
+        if (r.ManagerId is not int m) return;
+        await Planning(db, tx, code, r, m, extra, dedup);
+        var delegates = await db.QueryAsync<int>(
+            "SELECT DISTINCT ToEmployeeId FROM dbo.Delegations WHERE FromEmployeeId = @m AND IsCancelled = 0 AND @today BETWEEN StartDate AND EndDate",
+            new { m, today = AppClock.Today.ToDateTime(TimeOnly.MinValue) }, tx);
+        foreach (var d in delegates)
+            await Planning(db, tx, code, r, d, extra, dedup is null ? null : $"{dedup}-d{d}");
+    }
+
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/notifications", async (HttpContext ctx) =>
