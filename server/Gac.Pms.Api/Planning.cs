@@ -13,7 +13,7 @@ namespace Gac.Pms.Api;
 public static class Planning
 {
     public const string RecordSelect = @"SELECT Id, CycleId, EmployeeId, LevelCode, TitleProfileId, ManagerId, IsIncluded, ForcedExcluded, RewardEligible, SpecialCase,
- InternalOnly, MaxGoals, NoMinGoals, PlanDueDate, OverrideReason, [State], StateAt, ManagerApprovedAt, ApprovedAt, AutoApproved, PlanVersion, ChangeExceptionUntil, SickLeaveDays FROM dbo.CycleEmployees";
+ InternalOnly, MaxGoals, NoMinGoals, PlanDueDate, OverrideReason, [State], StateAt, ManagerApprovedAt, ApprovedAt, AutoApproved, PlanVersion, ChangeExceptionUntil, SickLeaveDays, WorkedDays, Frozen FROM dbo.CycleEmployees";
 
     public static readonly string[] EditableByEmployee = ["not_started", "draft", "returned"];
 
@@ -406,6 +406,8 @@ SELECT ClosesOn FROM dbo.CyclePhases WHERE CycleId = @c AND Code = 'planning';",
             checkIns = await Changes.CheckIns(db, r, roles),
             midyear = await Midyear.Info(db, me, r, roles),
             yearend = await Yearend.Info(db, me, r, roles),
+            grievance = await Grievance.Info(db, me, r),
+            special = new { r.SpecialCase, r.SickLeaveDays, r.WorkedDays, r.Frozen, r.RewardEligible, canManage = me.Has("specialist") },
             can = new
             {
                 edit = editable,

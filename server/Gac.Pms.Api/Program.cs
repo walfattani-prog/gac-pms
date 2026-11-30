@@ -181,6 +181,9 @@ LowPerf.Map(api);
 Yearend.Map(api);
 Calibration.Map(api);
 Release.Map(api);
+Grievance.Map(api);
+SpecialCases.Map(api);
+Reports.Map(api);
 Notify.Map(api);
 
 app.Map("/api/{**rest}", () => Results.NotFound(new { message = "المسار غير موجود." }));

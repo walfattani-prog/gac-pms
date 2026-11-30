@@ -387,6 +387,7 @@ public static class Yearend
             var phase = await PhaseOf(db, r.CycleId, tx) ?? throw Bad("لا توجد مرحلة تقييم نهاية العام.");
             if (!phase.CycleOpen || !phase.IsOpen) throw Bad("مرحلة تقييم نهاية العام غير مفتوحة.");
             if (!r.IsIncluded || r.State != "approved") throw Bad("لا يُقيَّم إلا من اعتُمد تخطيط أدائه.");
+            if (r.Frozen) throw Bad($"لا تقييم: العمل الفعلي في الدورة {r.WorkedDays} يوماً، أقل من 6 أشهر (SC-08، SC-11).");
             var rid = await Ensure(db, tx, r);
             var rv = (await LoadReview(db, id, tx))!;
             var to = await Next(db, tx, req.Submit ? "submit" : "save", rv.State);

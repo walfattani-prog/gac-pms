@@ -151,6 +151,9 @@ public static class Release
                 await LowPerf.ToSpecialists(db, tx, "NT-LPE", r, vars);
                 escalated++;
             }
+            // SC-09: التقييم المعادل للمعارين يُعتمد مع النتائج
+            await db.ExecuteAsync(@"UPDATE v SET FinalApprovedAt = @now FROM dbo.YearendReviews v JOIN dbo.CycleEmployees r ON r.Id = v.CycleEmployeeId
+ WHERE r.CycleId = @cycleId AND r.SpecialCase = 'SC-09' AND v.FinalRating IS NOT NULL AND v.FinalApprovedAt IS NULL", new { now, cycleId }, tx);
             await db.ExecuteAsync("UPDATE dbo.CycleRelease SET [State] = 'approved', ApprovedBy = @u, ApprovedAt = @now WHERE CycleId = @cycleId", new { u = me.UserId, now, cycleId }, tx);
             await Audit(db, tx, me, "اعتماد النتائج النهائية وإقفالها (US-27، BR-REL-03)", "cycle", cycleId, after: new { members = members.Count, lowPerformanceFiles = opened, escalated });
             await tx.CommitAsync();

@@ -84,7 +84,7 @@ public static class Calibration
         var rows = (await db.QueryAsync<Member>(@"SELECT r.Id, r.EmployeeId, e.EmployeeNo, e.FullName, e.JobTitle, e.SectorId, e.ExecDeptId, e.DepartmentId, m.FullName AS ManagerName,
  r.ForcedExcluded, r.SpecialCase, r.SickLeaveDays, v.[State] AS YearendState, v.Score, v.CalcRating, v.Rating, v.CapReason, v.CalibratedRating, v.CalibReason, v.CalibCriterion, v.FinalRating
  FROM dbo.CycleEmployees r JOIN dbo.Employees e ON e.Id = r.EmployeeId LEFT JOIN dbo.Employees m ON m.Id = r.ManagerId LEFT JOIN dbo.YearendReviews v ON v.CycleEmployeeId = r.Id
- WHERE r.CycleId = @cycleId AND r.IsIncluded = 1 AND r.[State] = 'approved' AND r.InternalOnly = 0 AND e.ServiceStatus <> 'ended'", new { cycleId }, tx)).ToList();
+ WHERE r.CycleId = @cycleId AND r.IsIncluded = 1 AND r.[State] = 'approved' AND r.InternalOnly = 0 AND r.Frozen = 0 AND e.ServiceStatus <> 'ended'", new { cycleId }, tx)).ToList();
         var scopes = (await db.QueryAsync<(int UnitId, string ScopeKey)>(@"SELECT s.UnitId, s.ScopeKey FROM dbo.CalUnitScopes s JOIN dbo.CalUnits u ON u.Id = s.UnitId WHERE u.CycleId = @cycleId",
             new { cycleId }, tx)).ToDictionary(x => x.ScopeKey, x => x.UnitId);
         var keys = scopes.Keys.ToHashSet();
@@ -94,7 +94,8 @@ public static class Calibration
 
     public static async Task<bool> IsTeamMemberFor(SqlConnection db, int userId, RecordRow r, IDbTransaction? tx)
     {
-        var units = (await db.QueryAsync<int>("SELECT t.UnitId FROM dbo.CalUnitTeam t JOIN dbo.CalUnits u ON u.Id = t.UnitId WHERE t.UserId = @userId AND u.CycleId = @c",
+        // BR-ROL-03: فريق المعايرة يرى وحدته فقط، وخلال فترة المعايرة فقط
+        var units = (await db.QueryAsync<int>("SELECT t.UnitId FROM dbo.CalUnitTeam t JOIN dbo.CalUnits u ON u.Id = t.UnitId WHERE t.UserId = @userId AND u.CycleId = @c AND u.[State] = 'in_session'",
             new { userId, c = r.CycleId }, tx)).ToHashSet();
         if (units.Count == 0) return false;
         return (await Members(db, r.CycleId, tx)).Any(m => m.Id == r.Id && m.UnitId is int u && units.Contains(u));

@@ -97,6 +97,7 @@ public sealed class Jobs(IConfiguration cfg, ILogger<Jobs> log, Mailer mailer) :
         reminders += await Yearend.Reminders(db);
         // المرحلة الخامسة: النشر للموظفين في تاريخه، وتنبيه اجتماع النتيجة (BR-REL-02)
         reminders += await Release.RunJobs(db);
+        reminders += await Grievance.Reminders(db);
 
         // البريد المعلَّق: لكل إشعار لم يُرسل بعد إلى موظف له بريد
         var emailed = 0;

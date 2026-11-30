@@ -128,6 +128,8 @@ public class RecordRow
     public int PlanVersion { get; set; }
     public DateTime? ChangeExceptionUntil { get; set; }
     public int? SickLeaveDays { get; set; }
+    public int? WorkedDays { get; set; }
+    public bool Frozen { get; set; }
 }
 
 public class GoalRow
