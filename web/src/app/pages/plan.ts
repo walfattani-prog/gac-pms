@@ -35,6 +35,7 @@ interface Form {
   checkIns: { phase: string; name: string; opensOn: string; closesOn: string; started: boolean; canEdit: boolean;
     note: { meetingDate: string | null; progress: string; note: string; updatedAt: string; author: string } | null }[];
   midyear: Midyear | null;
+  yearend: Yearend | null;
   can: { edit: boolean; submit: boolean; approve: boolean; return: boolean; consent: boolean; comment: boolean; nextLevel: boolean; reopen: boolean; actingFor: number | null };
 }
 
@@ -53,6 +54,26 @@ interface Midyear {
   items: MidyearItem[]; dev: MidyearDev[]; lowPerf: { id: number; state: string; triggerRating: number } | null;
   can: { edit: boolean; acknowledge: boolean; notice: boolean; reopen: boolean };
 }
+interface YItem {
+  itemType: string; itemKey: number; title: string; group: string; kind: string; weight: number | null; targetType: string | null; targetValue: number | null; direction: string | null;
+  outcomes: { outcome: string; level: number }[]; competencyId: number | null; competencyName: string | null; maxRating: number;
+  selfRating: number | null; selfNote: string | null; actual: number | null; outcome: string | null; evidence: string | null; rating: number | null; achievement: number | null;
+  justification: string | null; originalRating: number | null; adjustedBy: string | null; adjustReason: string | null;
+}
+interface YCalc {
+  levels: Record<string, number | null>; achievements: Record<string, number | null>; competencies: Record<string, number>;
+  elements: { code: string; name: string; weight: number; ratio: number | null }[]; score: number | null; calcRating: number | null; rating: number | null; capReason: string;
+  rated: number; total: number; issues: Issue[];
+}
+interface Yearend {
+  phase: { name: string; opensOn: string; closesOn: string; isOpen: boolean; selfUntil: string; started: boolean };
+  state: string; selfState: string; selfSubmittedAt: string | null; submittedAt: string | null; approvedAt: string | null; selfSummary: string | null;
+  items: YItem[]; competencyNotes: Record<string, string> | null; devAssessment: string | null; nextSteps: string | null; recommendedAction: string | null;
+  calc: YCalc | null; cap: { cap: number; reason: string } | null; internalOnly: boolean; sickLeaveDays: number | null;
+  attachments: { id: number; owner: string; itemType: string | null; itemKey: number | null; fileName: string; sizeBytes: number }[];
+  can: { self: boolean; edit: boolean; review: boolean; reopen: boolean; sickLeave: boolean };
+}
+interface YAttach { itemType: string | null; itemKey: number | null; fileName: string; contentType: string; base64: string; }
 const SCALE_OF: Record<string, string> = { goal: 'goal', standard: 'standard', competency: 'competency' };
 interface Attachment { fileName: string; contentType: string; base64: string; }
 
@@ -369,6 +390,120 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
     </article>
   } }
 
+  <!-- تقييم نهاية العام (PR-06) -->
+  @if (f.yearend; as y) { @if (y.phase.started && ye) {
+    <article class="card" id="yearend">
+      <header class="row-head"><h2>تقييم نهاية العام</h2>
+        <span class="badge {{ y.state === 'approved' ? 'ok' : y.state === 'awaiting_next_level' ? 'lock' : y.state === 'returned' ? 'warn' : '' }}">{{ s.stageStateName('yearend', y.state) }}</span></header>
+      <p class="sub">{{ date(y.phase.opensOn) }} – {{ date(y.phase.closesOn) }}. التقييم الذاتي اختياري حتى {{ date(y.phase.selfUntil) }} ولا يدخل في الاحتساب (<bdi>BR-YE-01</bdi>). لا تظهر أي نتيجة للموظف قبل اعتماد النتائج النهائية (<bdi>BR-YE-07</bdi>).</p>
+      @if (y.internalOnly) { <div class="issues soft"><b>SC-03:</b> تقييم داخلي بين الموظف والمدير، لا يُرفع للمعايرة ولا يُعتمد نتيجة رسمية.</div> }
+      @if (y.cap) { <div class="issues soft"><b>قيد:</b> {{ y.cap.reason }}</div> }
+
+      <!-- الموظف: التقييم الذاتي -->
+      @if (y.can.self) {
+        <h3 class="sub-h">تقييمك الذاتي</h3>
+        @for (i of ye.items; track yKey(i)) { @if (i.kind !== 'extra') {
+          <div class="goal-card">
+            <div class="goal-head"><b class="grow">{{ i.itemType === 'element' ? i.competencyName + ' — ' : '' }}{{ i.title }}</b>
+              <label class="field" style="width:220px">تقييمك
+                <select [(ngModel)]="i.selfRating"><option [ngValue]="null">اختر…</option>@for (l of yScale(i); track l.level) { <option [ngValue]="l.level">{{ l.level }} — {{ l.name }}</option> }</select></label></div>
+            @if (i.itemType !== 'element') { <label class="field">الإنجازات<textarea rows="2" [(ngModel)]="i.selfNote"></textarea></label> }
+          </div>
+        } }
+        <label class="field">ملخص عام (اختياري)<textarea rows="2" [(ngModel)]="ye.summary"></textarea></label>
+        <label class="field">مرفقات الإنجازات<input type="file" multiple accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg" (change)="yPickFiles($event, null)"></label>
+        <div class="inline"><button class="btn" (click)="ySelf(false)" [disabled]="busy()">حفظ مسودة</button><button class="btn primary" (click)="ySelf(true)" [disabled]="busy()">تقديم التقييم الذاتي</button></div>
+      } @else if (y.selfState === 'submitted' && !y.can.edit && !y.can.review && !y.calc) {
+        <p class="muted">قدّمت تقييمك الذاتي في {{ date(y.selfSubmittedAt) }}. @if (y.state !== 'approved') { يقيّمك مديرك المباشر الآن. }</p>
+      }
+
+      <!-- المدير المباشر: التقييم -->
+      @if (y.can.edit) {
+        @for (g of yGroups(); track g.name) {
+          <h3 class="sub-h">{{ g.name }}@if (g.comp !== null && compValue(g.comp)) { <span class="muted"> · {{ compValue(g.comp) }} من 3</span> }</h3>
+          @for (i of g.items; track yKey(i)) {
+            <div class="goal-card">
+              <div class="goal-head"><b class="grow">{{ i.title }}</b>@if (i.weight !== null && i.itemType === 'goal') { <span class="muted">{{ i.weight }}%</span> }
+                @if (i.kind !== 'extra') { <span class="badge info">{{ yLabel(i, yLevel(i)) }}</span> }</div>
+              @if (i.selfRating !== null || i.selfNote) { <p class="hint">التقييم الذاتي: {{ yLabel(i, i.selfRating) }}@if (i.selfNote) { — {{ i.selfNote }} }</p> }
+              @if (i.kind === 'smart') {
+                <div class="grid3">
+                  <div class="kv"><span>المستهدف</span><b>{{ i.targetValue }} · {{ i.direction === 'down' ? 'الأقل أفضل' : i.direction === 'change' ? 'نسبة تغيير' : 'الأعلى أفضل' }}</b></div>
+                  <label class="field">المنجز الفعلي<input type="number" [(ngModel)]="i.actual" (ngModelChange)="yTouch()"></label>
+                  <div class="kv"><span>نسبة الإنجاز</span><b>{{ yAch(i) || '—' }}</b></div>
+                </div>
+              } @else if (i.kind === 'binary') {
+                <label class="field">النتيجة<select [(ngModel)]="i.outcome" (ngModelChange)="yTouch()"><option [ngValue]="null">اختر…</option>@for (o of i.outcomes; track o.outcome) { <option [ngValue]="o.outcome">{{ o.outcome }} ← {{ o.level }}</option> }</select></label>
+              } @else if (i.kind === 'extra') {
+                <p class="muted">النسبة: {{ yAch(i) || 'لم تُستقبل نتيجته بعد (BR-YE-08)' }}</p>
+              } @else {
+                <label class="field" style="max-width:320px">المستوى<select [(ngModel)]="i.rating" (ngModelChange)="yTouch()"><option [ngValue]="null">اختر…</option>@for (l of yScale(i); track l.level) { <option [ngValue]="l.level">{{ l.level }} — {{ l.name }}</option> }</select></label>
+              }
+              @if (i.kind === 'smart' || i.kind === 'binary') {
+                <div class="grid2">
+                  <label class="field">الدليل: مرجع البيانات<input [(ngModel)]="i.evidence" (ngModelChange)="yTouch()"></label>
+                  <label class="field">أو مرفق<input type="file" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg" (change)="yPickFiles($event, i)"></label>
+                </div>
+                @for (a of yFiles(i, 'manager'); track a.id) { <button class="btn sm ghost" (click)="yDownload(a)">{{ a.fileName }}</button> }
+              }
+              @if (i.itemType === 'goal' || i.itemType === 'standard') { <label class="field">المبررات <small>(إلزامية للتقييم 1 أو 2 أو 4 أو 5)</small><textarea rows="2" [(ngModel)]="i.justification" (ngModelChange)="yTouch()"></textarea></label> }
+              @if (i.adjustedBy) { <p class="hint">عدّله {{ i.adjustedBy }} من {{ i.originalRating }}: {{ i.adjustReason }}</p> }
+            </div>
+          }
+          @if (g.comp !== null) { <label class="field">مبرر الجدارة <small>(إلزامي إذا قُيّم أي عنصر 1 أو 3)</small><textarea rows="2" [(ngModel)]="ye.comps[g.comp]" (ngModelChange)="yTouch()"></textarea></label> }
+        }
+        <h3 class="sub-h">خطة التطوير والإجراء</h3>
+        <label class="field">تقييم إنجاز خطة التطوير<textarea rows="2" [(ngModel)]="ye.dev"></textarea></label>
+        <label class="field">الخطوات القادمة<textarea rows="2" [(ngModel)]="ye.next"></textarea></label>
+        <label class="field" style="max-width:320px">الإجراء الموصى به<select [(ngModel)]="ye.action"><option value="">اختر…</option>@for (a of s.list('action'); track a.code) { <option [value]="a.code">{{ a.name }}</option> }</select></label>
+      }
+
+      <!-- عرض التقييم لمدير المدير والموارد البشرية وللمدير بعد الرفع -->
+      @if (!y.can.edit && y.calc) {
+        <div class="table-wrap"><table class="review">
+          <thead><tr><th>البند</th><th>المنجز / النسبة</th><th>المستوى</th><th>المبررات</th>@if (y.can.review) { <th></th> }</tr></thead>
+          <tbody>@for (i of y.items; track yKey(i)) {
+            <tr><td>{{ i.itemType === 'element' ? i.competencyName + ' — ' : '' }}{{ i.title }}</td>
+              <td>@if (i.kind === 'smart') { {{ i.actual }} ({{ yAch(i) }}) } @else if (i.kind === 'binary') { {{ i.outcome }} } @else if (i.kind === 'extra') { {{ yAch(i) }} } @else { — }</td>
+              <td>{{ i.kind === 'extra' ? '—' : yLabel(i, yLevel(i)) }}@if (i.adjustedBy) { <br><span class="hint">عدّله {{ i.adjustedBy }} من {{ i.originalRating }}: {{ i.adjustReason }}</span> }</td>
+              <td>{{ i.justification || '—' }}@if (i.evidence) { <br><span class="muted">الدليل: {{ i.evidence }}</span> }</td>
+              @if (y.can.review) { <td class="tools">@if (i.kind !== 'extra') { <button class="btn sm" (click)="yAdjust(i)">تعديل</button> }</td> }
+            </tr>
+          }</tbody>
+        </table></div>
+        <div class="grid2">
+          <div><b>تقييم إنجاز خطة التطوير</b><p>{{ y.devAssessment || '—' }}</p></div>
+          <div><b>الخطوات القادمة</b><p>{{ y.nextSteps || '—' }} · الإجراء: {{ s.listName('action', y.recommendedAction) || '—' }}</p></div>
+        </div>
+      }
+
+      <!-- الاحتساب اللحظي (BR-YE-05) -->
+      @if (yeCalc(); as c) { @if (y.can.edit || y.calc) {
+        <div class="calc">
+          @for (e of c.elements; track e.code) { <div class="kv"><span>{{ e.name }} ({{ e.weight }}%)</span><b>{{ pct(e.ratio) }}</b></div> }
+          <div class="kv"><span>النتيجة F</span><b>{{ pct(c.score) }}</b></div>
+          <div class="kv"><span>التقييم</span><b>{{ finalLabel(c.rating) }}</b></div>
+          @if (c.capReason) { <div class="kv"><span>قبل القيد</span><b>{{ finalLabel(c.calcRating) }}</b></div> }
+          <div class="kv"><span>المقيَّم</span><b>{{ c.rated }} من {{ c.total }}</b></div>
+        </div>
+        @if (y.can.edit && c.issues.length) { <div class="issues soft">@for (i of c.issues; track $index) { <div><b>{{ i.rule }}</b>{{ i.message }}</div> }</div> }
+      } }
+
+      <div class="inline">
+        @if (y.can.edit) {
+          <button class="btn" (click)="ySave(false)" [disabled]="busy()">حفظ مسودة</button>
+          <button class="btn primary" (click)="ySave(true)" [disabled]="busy()">رفع التقييم لمدير المدير</button>
+        }
+        @if (y.can.review) {
+          <button class="btn primary" (click)="yDecide('approve')">اعتماد التقييم الأولي</button>
+          <button class="btn" (click)="yDecide('return')">إعادة للمدير</button>
+        }
+        @if (y.can.reopen) { <button class="btn" (click)="yDecide('reopen')">إعادة فتح التقييم</button> }
+        @if (y.can.sickLeave) { <button class="btn ghost" (click)="ySickLeave()">أيام الإجازة المرضية: {{ y.sickLeaveDays ?? '—' }}</button> }
+      </div>
+    </article>
+  } }
+
   <!-- المراجعات الدورية (PR-03) -->
   @if (f.checkIns.length && f.record.state !== 'not_required') {
     <article class="card">
@@ -477,6 +612,9 @@ export class PlanPage {
   ck: Record<string, { meetingDate: string; progress: string; note: string }> = {};
   my: { meetingDate: string; gaps: string; correctivePlan: string; overallPrelim: number | null; items: MidyearItem[]; dev: MidyearDev[] } | null = null;
   ackComment = '';
+  ye: { items: YItem[]; comps: Record<number, string>; summary: string; dev: string; next: string; action: string; files: YAttach[] } | null = null;
+  readonly yeCalc = signal<YCalc | null>(null);
+  private previewTimer: ReturnType<typeof setTimeout> | undefined;
   readonly progresses = PROGRESS;
   readonly date = fmtDate;
   readonly smart = ['محدد: واضح ويبدأ بفعل', 'قابل للقياس: له مؤشر ومعادلة ومصدر بيانات', 'قابل للتحقيق: صعب لكن في المتناول', 'ذو صلة: مرتبط بأهداف الإدارة والهيئة', 'مقيد بزمن: مدته لا تقل عن 3 أشهر داخل الدورة'];
@@ -510,6 +648,11 @@ export class PlanPage {
       const m = f.midyear;
       this.my = m ? { meetingDate: m.meetingDate?.slice(0, 10) ?? '', gaps: m.gaps ?? '', correctivePlan: m.correctivePlan ?? '', overallPrelim: m.overallPrelim,
         items: m.items.map(i => ({ ...i, progress: i.progress ?? '' })), dev: m.dev.map(d => ({ ...d, status: d.status ?? 'ongoing', scheduleChange: d.scheduleChange ?? '', justification: d.justification ?? '' })) } : null;
+      const y = f.yearend;
+      this.ye = y ? { items: y.items.map(i => ({ ...i, evidence: i.evidence ?? '', justification: i.justification ?? '', selfNote: i.selfNote ?? '' })),
+        comps: Object.fromEntries(Object.entries(y.competencyNotes ?? {}).map(([k, v]) => [Number(k), v])), summary: y.selfSummary ?? '',
+        dev: y.devAssessment ?? '', next: y.nextSteps ?? '', action: y.recommendedAction ?? '', files: [] } : null;
+      this.yeCalc.set(y?.calc ?? null);
       this.f.set(f); this.dirty.set(false); this.lastIssues.set(null); this.rev.update(v => v + 1);
     } catch (e) { this.err.set(e instanceof Error ? e.message : 'تعذّر فتح السجل.'); }
   }
@@ -664,6 +807,106 @@ export class PlanPage {
     try { await this.api.post(`/api/planning/records/${this.recordId()}/midyear/reopen`, { reason }); this.s.say('أُعيد فتح المراجعة.'); await this.load(this.recordId()!); }
     catch (e) { this.s.fail(e); }
   }
+
+  // ---------------------------------------------------------------- تقييم نهاية العام (PR-06)
+  yKey(i: { itemType: string; itemKey: number }) { return `${i.itemType}:${i.itemKey}`; }
+  yScale(i: YItem) { return this.s.scale(i.itemType === 'element' ? 'competency' : i.itemType === 'standard' ? 'standard' : i.kind === 'qual' ? 'qual' : 'goal'); }
+  yLabel(i: YItem, l: number | null | undefined) { return l ? `${l} — ${this.yScale(i).find(x => x.level === l)?.name ?? ''}` : '—'; }
+  yLevel(i: YItem) { return this.yeCalc()?.levels[this.yKey(i)] ?? (i.kind === 'smart' || i.kind === 'binary' ? null : i.rating); }
+  yAch(i: YItem) { const a = this.yeCalc()?.achievements[this.yKey(i)]; return a === null || a === undefined ? '' : (a * 100).toFixed(2) + '%'; }
+  yGroups() {
+    const out: { name: string; comp: number | null; items: YItem[] }[] = [];
+    for (const i of this.ye?.items ?? []) {
+      const name = i.itemType === 'element' ? `الجدارات — ${i.competencyName}` : i.group;
+      let g = out.find(x => x.name === name); if (!g) out.push(g = { name, comp: i.competencyId, items: [] }); g.items.push(i);
+    }
+    return out;
+  }
+  compValue(id: number | null) { const v = id === null ? undefined : this.yeCalc()?.competencies[String(id)]; return v === undefined ? '' : v.toFixed(2); }
+  pct(x: number | null | undefined) { return x === null || x === undefined ? '—' : (x * 100).toFixed(2) + '%'; }
+  finalLabel(l: number | null | undefined) { return l ? `${l} — ${this.s.scale('final').find(x => x.level === l)?.name ?? ''}` : '—'; }
+  yFiles(i: YItem | null, owner: string) { return (this.f()?.yearend?.attachments ?? []).filter(a => a.owner === owner && (i === null ? a.itemType === null : a.itemType === i.itemType && a.itemKey === i.itemKey)); }
+
+  private yBody(submit: boolean) {
+    const y = this.ye!;
+    return {
+      submit,
+      items: y.items.map(i => ({ itemType: i.itemType, itemKey: i.itemKey, actual: i.actual === null || (i.actual as unknown) === '' ? null : +i.actual, outcome: i.outcome, evidence: i.evidence, rating: i.rating, justification: i.justification })),
+      competencies: Object.entries(y.comps).map(([k, v]) => ({ competencyId: +k, justification: v })),
+      devAssessment: y.dev, nextSteps: y.next, recommendedAction: y.action || null, attachments: y.files,
+    };
+  }
+
+  yTouch() {
+    clearTimeout(this.previewTimer);
+    this.previewTimer = setTimeout(async () => {
+      try { this.yeCalc.set(await this.api.post<YCalc>(`/api/planning/records/${this.recordId()}/yearend/preview`, this.yBody(false))); } catch { /* المعاينة اختيارية */ }
+    }, 350);
+  }
+
+  async yPickFiles(ev: Event, i: YItem | null) {
+    const input = ev.target as HTMLInputElement;
+    const list = Array.from(input.files ?? []);
+    if (list.some(f => f.size > 5 * 1024 * 1024)) { this.s.say('حجم الملف يتجاوز 5 ميجابايت.', true); input.value = ''; return; }
+    const read = (f: File) => new Promise<YAttach>((ok, bad) => {
+      const r = new FileReader();
+      r.onload = () => ok({ itemType: i?.itemType ?? null, itemKey: i?.itemKey ?? null, fileName: f.name, contentType: f.type, base64: String(r.result).split(',')[1] ?? '' });
+      r.onerror = () => bad(r.error); r.readAsDataURL(f);
+    });
+    try { this.ye!.files.push(...await Promise.all(list.map(read))); this.yTouch(); this.rev.update(v => v + 1); } catch { this.s.say('تعذّرت قراءة الملف.', true); }
+  }
+
+  async ySave(submit: boolean) {
+    if (submit && !confirm('بعد الرفع يراجع مدير المدير التقييم، ولا تعدّله إلا إذا أُعيد إليك. هل تتابع؟')) return;
+    this.busy.set(true); this.lastIssues.set(null);
+    try {
+      await this.api.put(`/api/planning/records/${this.recordId()}/yearend`, this.yBody(submit));
+      this.s.say(submit ? 'رُفع التقييم لمدير المدير.' : 'حُفظت مسودة التقييم.');
+      await this.load(this.recordId()!);
+    } catch (e) { this.handle(e); } finally { this.busy.set(false); }
+  }
+
+  async ySelf(submit: boolean) {
+    const y = this.ye!;
+    if (submit && !confirm('بعد التقديم لا يُعدَّل التقييم الذاتي. هل تتابع؟')) return;
+    this.busy.set(true);
+    try {
+      await this.api.put(`/api/planning/records/${this.recordId()}/yearend/self`, {
+        submit, summary: y.summary, items: y.items.filter(i => i.kind !== 'extra').map(i => ({ itemType: i.itemType, itemKey: i.itemKey, selfRating: i.selfRating, selfNote: i.selfNote })),
+        attachments: y.files.map(a => ({ ...a, itemType: null, itemKey: null })),
+      });
+      this.s.say(submit ? 'قُدّم تقييمك الذاتي.' : 'حُفظت المسودة.');
+      await this.load(this.recordId()!);
+    } catch (e) { this.s.fail(e); } finally { this.busy.set(false); }
+  }
+
+  async yAdjust(i: YItem) {
+    const v = prompt(`المستوى الجديد لـ «${i.title}» (1 إلى ${i.maxRating}):`);
+    if (!v) return;
+    const reason = prompt('سبب التعديل (إلزامي، ويراه المدير المباشر):');
+    if (!reason?.trim()) return;
+    try { await this.api.post(`/api/planning/records/${this.recordId()}/yearend/adjust`, { itemType: i.itemType, itemKey: i.itemKey, rating: +v, reason }); this.s.say('عُدّل البند وأُبلغ المدير.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); }
+  }
+
+  async yDecide(action: 'approve' | 'return' | 'reopen') {
+    let reason: string | null = '';
+    if (action !== 'approve') { reason = prompt(action === 'return' ? 'سبب الإعادة للمدير (إلزامي):' : 'سبب إعادة الفتح (إلزامي):'); if (!reason?.trim()) return; }
+    else if (!confirm('اعتماد التقييم الأولي ومضيّه إلى المعايرة؟')) return;
+    try { await this.api.post(`/api/planning/records/${this.recordId()}/yearend/${action}`, { reason }); this.s.say({ approve: 'اعتُمد التقييم الأولي.', return: 'أُعيد التقييم للمدير.', reopen: 'أُعيد فتح التقييم.' }[action]); await this.load(this.recordId()!); }
+    catch (e) { this.handle(e); }
+  }
+
+  async ySickLeave() {
+    const d = prompt('أيام الإجازة المرضية في الدورة (SC-05، SC-06):', String(this.f()?.yearend?.sickLeaveDays ?? ''));
+    if (d === null) return;
+    const reason = prompt('المرجع (رقم القرار أو مصدر البيانات):');
+    if (!reason?.trim()) return;
+    try { await this.api.put(`/api/planning/records/${this.recordId()}/sick-leave`, { days: d === '' ? null : +d, reason }); this.s.say('سُجّلت أيام الإجازة.'); await this.load(this.recordId()!); }
+    catch (e) { this.s.fail(e); }
+  }
+
+  async yDownload(a: { id: number; fileName: string }) { try { await this.api.download(`/api/yearend/attachments/${a.id}`, a.fileName); } catch (e) { this.s.fail(e); } }
 
   // ---------------------------------------------------------------- المراجعات الدورية (PR-03)
   async saveCheckin(phase: string) {

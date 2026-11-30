@@ -149,6 +149,37 @@ await shot('20-midyear-employee');
 const f3 = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/records/${recordId}`);
 if (f3.midyear.state !== 'acknowledged' || f3.midyear.overallPrelim !== null) fail('midyear: expected acknowledged and hidden overall rating');
 
+// المرحلة الرابعة: فتح تقييم نهاية العام؛ الموظف يقدّم تقييمه الذاتي، والمشرف يقيّم من الواجهة، ومدير المدير يعتمد
+await api(admin, 'POST', `/api/cycles/${cycle.id}/phases/yearend/open`);
+await login('t005@demo.gac', DEMO);
+await page.goto(URL + '/#/plan/' + recordId);
+await page.locator('#yearend').getByRole('button', { name: 'تقديم التقييم الذاتي' }).click();
+await toast('قُدّم تقييمك الذاتي');
+await login('t003@demo.gac', DEMO);
+await page.goto(URL + '/#/plan/' + recordId);
+const ye = page.locator('#yearend');
+for (const i of await ye.getByLabel('المنجز الفعلي').all()) await i.fill('90');
+for (const i of await ye.getByLabel('الدليل: مرجع البيانات').all()) await i.fill('تقرير نظام إدارة الطلبات');
+for (const sel of await ye.getByLabel(/^المستوى/).all()) await sel.selectOption({ index: 2 });
+await ye.getByLabel('تقييم إنجاز خطة التطوير').fill('أكمل برنامج التواصل الداخلي.');
+await ye.getByLabel('الخطوات القادمة').fill('برنامج متقدم في تحليل البيانات.');
+await ye.getByLabel(/الإجراء الموصى به/).selectOption({ index: 1 });
+await page.waitForTimeout(800);
+await ye.locator('.calc').waitFor();
+await ye.scrollIntoViewIfNeeded();
+await shot('23-yearend-manager');
+await ye.getByRole('button', { name: 'رفع التقييم لمدير المدير' }).click();
+await toast('رُفع التقييم');
+await login('t002@demo.gac', DEMO);
+await page.getByRole('button', { name: 'تقييم نهاية العام' }).click();
+await page.waitForTimeout(800);
+await shot('24-yearend-next-level');
+await page.goto(URL + '/#/plan/' + recordId);
+await page.locator('#yearend').getByRole('button', { name: 'اعتماد التقييم الأولي' }).click();
+await toast('اعتُمد التقييم الأولي');
+const f4 = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/records/${recordId}`);
+if (f4.yearend.state !== 'approved' || f4.yearend.calc !== null || f4.yearend.items.some(i => i.rating !== null)) fail('yearend: expected approved and hidden from the employee');
+
 // RP-03: تصدير سجل تغيير الأهداف ملف Excel (يُحفظ مع الصور للفحص)
 {
   const r = await fetch(URL + `/api/changes/export?cycleId=${cycle.id}`, { headers: { Authorization: 'Bearer ' + admin } });
@@ -159,7 +190,7 @@ if (f3.midyear.state !== 'acknowledged' || f3.midyear.overallPrelim !== null) fa
 
 // صفحات الإدارة
 await login(...ADMIN);
-for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes'], ['midyear', '21-midyear-compliance'], ['lowperf', '22-lowperf']]) {
+for (const [p, n] of [['compliance', '08-compliance'], ['roster', '09-roster'], ['cycle', '10-cycle-settings'], ['import', '11-import'], ['users', '12-users'], ['audit', '13-audit'], ['changes', '18-changes'], ['midyear', '21-midyear-compliance'], ['lowperf', '22-lowperf'], ['yearend', '25-yearend-hr']]) {
   await page.goto(URL + '/#/' + p);
   await page.waitForTimeout(800);
   await shot(n);
