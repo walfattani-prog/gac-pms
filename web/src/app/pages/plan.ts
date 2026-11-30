@@ -339,12 +339,12 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
           <div class="kv"><span>وثّقها</span><b>{{ m.documentedBy || '—' }}@if (m.documentedAt) { · {{ date(m.documentedAt) }} }</b></div>
           @if (m.overallPrelim) { <div class="kv"><span>التقدير المبدئي العام (لا يظهر للموظف)</span><b>{{ ratingLabel('final', m.overallPrelim) }}</b></div> }
         </div>
-        <div class="table-wrap"><table class="diff">
+        <div class="table-wrap"><table class="review">
           <thead><tr><th>البند</th><th>الإنجاز حتى تاريخه</th><th>التقييم المبدئي</th></tr></thead>
           <tbody>@for (i of m.items; track i.itemType + i.itemKey) { <tr><td>{{ i.title }}</td><td>{{ i.progress || '—' }}</td><td>{{ ratingLabel(i.itemType, i.rating) }}</td></tr> }</tbody>
         </table></div>
         @if (m.dev.length) {
-          <div class="table-wrap"><table class="diff">
+          <div class="table-wrap"><table class="review">
             <thead><tr><th>نشاط التطوير</th><th>الحالة</th><th>التغيير</th><th>التبرير</th></tr></thead>
             <tbody>@for (d of m.dev; track d.devSortOrder) { <tr><td>{{ d.title }}</td><td>{{ s.listName('dev_status', d.status) }}</td><td>{{ d.scheduleChange || '—' }}</td><td>{{ d.justification || '—' }}</td></tr> }</tbody>
           </table></div>
