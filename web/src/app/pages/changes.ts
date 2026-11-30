@@ -28,7 +28,7 @@ interface Detail {
   <section>
     <div class="page-head">
       <div><h1>طلب تغيير الأهداف #{{ d.id }} — {{ d.employee }}</h1>
-        <p class="sub">رفعه {{ d.requestedBy }} في {{ date(d.submittedAt) }}@if (d.isException) { · باستثناء من الموارد البشرية (BR-CHG-03) }</p></div>
+        <p class="sub">رفعه {{ d.requestedBy }} في {{ date(d.submittedAt) }}@if (d.isException) { · باستثناء من الموارد البشرية (<bdi>BR-CHG-03</bdi>) }</p></div>
       <span class="badge {{ badge(d.state) }}">{{ s.stageStateName('change', d.state) }}</span>
     </div>
     @if (d.stale) { <div class="issues" role="alert"><b>تغيّرت الأهداف النافذة بعد رفع الطلب؛ لا يُعتمد قبل أن يحدّثه المدير.</b></div> }
@@ -81,7 +81,7 @@ interface Detail {
 } @else {
 <section>
   <div class="page-head">
-    <div><h1>طلبات تغيير الأهداف</h1><p class="sub">بعد نهاية الربع الأول لا يتغير هدف أو مستهدف أو وزن إلا بطلب يعتمده مختص إدارة الأداء (BR-CHG-02). المهلة 3 أيام عمل، ثم يُذكَّر المختص.</p></div>
+    <div><h1>طلبات تغيير الأهداف</h1><p class="sub">بعد نهاية الربع الأول لا يتغير هدف أو مستهدف أو وزن إلا بطلب يعتمده مختص إدارة الأداء (<bdi>BR-CHG-02</bdi>). المهلة 3 أيام عمل، ثم يُذكَّر المختص.</p></div>
     <label class="field" style="width:220px">الحالة
       <select [(ngModel)]="filter" (ngModelChange)="reload()">
         <option value="">الكل</option>

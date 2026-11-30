@@ -135,7 +135,7 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
             </div>
             @if (g.targetType === 'binary' || g.targetValue === 0) {
               <div class="stack">
-                <span class="hint">هدف ثنائي أو مستهدفه صفر: عرّف جدولاً يربط النتيجة بالمستوى (BR-CAL-03).</span>
+                <span class="hint">هدف ثنائي أو مستهدفه صفر: عرّف جدولاً يربط النتيجة بالمستوى (<bdi>BR-CAL-03</bdi>).</span>
                 @for (o of g.outcomes; track $index; let j = $index) {
                   <div class="inline">
                     <input [(ngModel)]="o.outcome" placeholder="النتيجة" [disabled]="!goalsEditable()">
@@ -166,9 +166,9 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
         @if (f.change.openRequest; as q) { <button class="btn sm" (click)="s.go('changes', q.id)">طلب #{{ q.id }} — {{ s.stageStateName('change', q.state) }}</button> }
       </header>
       @if (f.change.mode === 'direct') {
-        <p class="sub">حتى {{ date(f.change.directUntil) }} يعدّل المدير المباشر الأهداف مباشرة، ويتحقق النظام من القواعد ويُبلَّغ الموظف، ويُحفظ إصدار جديد (BR-CHG-01).</p>
+        <p class="sub">حتى {{ date(f.change.directUntil) }} يعدّل المدير المباشر الأهداف مباشرة، ويتحقق النظام من القواعد ويُبلَّغ الموظف، ويُحفظ إصدار جديد (<bdi>BR-CHG-01</bdi>).</p>
       } @else if (f.change.mode === 'request') {
-        <p class="sub">انتهت فترة التعديل المباشر في {{ date(f.change.directUntil) }}. يُرفع التغيير طلباً بالأسباب والمرفقات يعتمده مختص إدارة الأداء، وتبقى الأهداف الحالية نافذة حتى الاعتماد (BR-CHG-02).@if (f.change.exception) { <b> استثناء من الموارد البشرية حتى {{ date(f.change.exceptionUntil) }}.</b> }</p>
+        <p class="sub">انتهت فترة التعديل المباشر في {{ date(f.change.directUntil) }}. يُرفع التغيير طلباً بالأسباب والمرفقات يعتمده مختص إدارة الأداء، وتبقى الأهداف الحالية نافذة حتى الاعتماد (<bdi>BR-CHG-02</bdi>).@if (f.change.exception) { <b> استثناء من الموارد البشرية حتى {{ date(f.change.exceptionUntil) }}.</b> }</p>
       } @else { <p class="sub">{{ f.change.why }}</p> }
       @if (f.change.openRequest?.state === 'returned') {
         <div class="issues soft"><b>أُعيد الطلب للتعديل:</b> {{ f.change.openRequest?.decisionNote }}</div>
@@ -209,7 +209,7 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
   <!-- الجدارات -->
   <article class="card">
     <header><h2>ثانياً: الجدارات ومستوى الإتقان المستهدف</h2></header>
-    <p class="sub">تُحمَّل آلياً من مصفوفة الجدارات حسب المسمى، ولا يغيّرها المدير (BR-CFG-07). يظهر بجانب كل عنصر مؤشره السلوكي في المستوى المستهدف.</p>
+    <p class="sub">تُحمَّل آلياً من مصفوفة الجدارات حسب المسمى، ولا يغيّرها المدير (<bdi>BR-CFG-07</bdi>). يظهر بجانب كل عنصر مؤشره السلوكي في المستوى المستهدف.</p>
     @for (c of f.competencies; track c.id) {
       <div class="comp">
         <div class="goal-head"><b class="grow">{{ c.name }}</b><span class="badge" [class.warn]="c.kind === 'leadership'">{{ c.kind === 'leadership' ? 'قيادية' : 'أساسية' }}</span><span class="mastery">{{ mastery(c.mastery) }}</span></div>
@@ -278,7 +278,7 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
   @if (f.checkIns.length && f.record.state !== 'not_required') {
     <article class="card">
       <header><h2>المراجعات الدورية</h2></header>
-      <p class="sub">موصى بها ولا توقف أي مرحلة: يناقش المدير التقدم مع الموظف في مارس وسبتمبر ويسجّل ملاحظة اختيارية (BR-CHK-01). وإن ظهرت حاجة لتعديل الأهداف فمن «تغيير الأهداف».</p>
+      <p class="sub">موصى بها ولا توقف أي مرحلة: يناقش المدير التقدم مع الموظف في مارس وسبتمبر ويسجّل ملاحظة اختيارية (<bdi>BR-CHK-01</bdi>). وإن ظهرت حاجة لتعديل الأهداف فمن «تغيير الأهداف».</p>
       <div class="grid2">
         @for (c of f.checkIns; track c.phase) {
           <div class="goal-card">
@@ -303,7 +303,7 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
     </article>
   }
 
-  <!-- سجل إصدارات الأهداف (BR-CHG-04) -->
+  <!-- سجل إصدارات الأهداف (<bdi>BR-CHG-04</bdi>) -->
   @if (f.versions.length) {
     <article class="card">
       <header><h2>سجل إصدارات الأهداف</h2></header>

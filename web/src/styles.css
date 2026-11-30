@@ -804,5 +804,8 @@ td input, td select { min-height: 34px; padding: 4px 8px; }
 /* المرحلة الثانية: تغيير الأهداف والمراجعات الدورية */
 .goal-list { margin: 0; padding-inline-start: 20px; display: grid; gap: 6px; line-height: 1.6; }
 table.diff { font-size: 13px; }
-table.diff td { vertical-align: top; white-space: normal; word-break: break-word; }
+table.diff { width: 100%; table-layout: fixed; }
+table.diff th:first-child, table.diff td:first-child { width: 56px; }
+table.diff th:nth-child(2), table.diff td:nth-child(2) { width: 120px; }
+.table-wrap table.diff td, table.diff td { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
 .timeline .table-wrap { margin-top: 6px; }
