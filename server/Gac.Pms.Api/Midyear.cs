@@ -279,7 +279,7 @@ SELECT d.SortOrder, d.DevGoal, c.Name FROM dbo.DevPlanItems d LEFT JOIN dbo.Comp
             lowPerf = await db.QuerySingleOrDefaultAsync("SELECT TOP 1 Id, [State], TriggerRating FROM dbo.LowPerfFiles WHERE CycleEmployeeId = @id ORDER BY Id DESC", new { id = r.Id });
         return new
         {
-            phase = new { phase.Name, phase.OpensOn, phase.ClosesOn, phase.IsOpen, noticeUntil = phase.NoticeUntil, started = today >= phase.OpensOn },
+            phase = new { phase.Name, phase.OpensOn, phase.ClosesOn, phase.IsOpen, noticeUntil = phase.NoticeUntil, started = phase.IsOpen || today >= phase.OpensOn },
             state, documentedBy, documentedAt = rv?.DocumentedAt, acknowledgedAt = rv?.AcknowledgedAt, employeeComment = rv?.EmployeeComment, noticeAt = notice,
             meetingDate = visible ? rv?.MeetingDate : null,
             gaps = visible ? rv?.Gaps : null,
