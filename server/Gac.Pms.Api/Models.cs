@@ -8,7 +8,7 @@ public record GradeReq(string Code, int Rank, string? Name, bool? IsActive);
 public record HolidayReq(DateTime Date, string? Name);
 public record UserReq(string? Email, string? DisplayName, int? EmployeeId, List<string>? Roles, string? Password, bool? IsActive, bool? MustChangePassword);
 public record BulkAccountsReq(string? Password, List<int>? EmployeeIds);
-public record DelegationReq(int FromEmployeeId, int ToEmployeeId, DateTime StartDate, DateTime EndDate, string? Reason, decimal? MaxGoalWeight = null);
+public record DelegationReq(int FromEmployeeId, int ToEmployeeId, DateTime StartDate, DateTime EndDate, string? Reason);
 public record ReasonReq(string? Reason);
 public record TextReq(string? Text);
 
@@ -20,7 +20,7 @@ public record ImportDept(string? ExecDept, string? Name);
 public record CycleReq(int Year, int? CopyFrom);
 public record SettingsReq(int MinGoals, int MaxGoals, decimal MinGoalWeight, int MinQualGoals, int MinGoalMonths, int ConsentDays,
     int ConsentReminderDay, int ActionReminderDays, int NewHirePlanDays, DateTime DirectChangeUntil, int GoalTextMax, int DevGoalMax, int DevMethodsMax,
-    DateTime StartDate, DateTime EndDate, string? Reason);
+    DateTime StartDate, DateTime EndDate, string? Reason, decimal? MaxGoalWeight = null);
 public record PhaseReq(string Code, DateTime OpensOn, DateTime ClosesOn);
 public record PhasesReq(List<PhaseReq> Phases, string? Reason);
 public record ElementReq(string Code, string? Name, decimal Weight, decimal MaxScore, string? Source);
