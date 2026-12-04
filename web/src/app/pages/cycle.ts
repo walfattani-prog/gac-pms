@@ -131,7 +131,7 @@ export class CyclePage {
   readonly tab = signal('settings');
   readonly tabs = [{ k: 'settings', l: 'الإعدادات والمراحل' }, { k: 'levels', l: 'المستويات والأوزان' }, { k: 'profiles', l: 'مصفوفة الجدارات' }, { k: 'qual', l: 'بنك الأهداف النوعية' }, { k: 'kpis', l: 'مؤشرات الإدارات' }];
   readonly settingFields = [
-    { k: 'minGoals', l: 'أقل عدد للأهداف' }, { k: 'maxGoals', l: 'أكثر عدد للأهداف' }, { k: 'minGoalWeight', l: 'أقل وزن للهدف %' }, { k: 'minQualGoals', l: 'أقل عدد للأهداف النوعية' },
+    { k: 'minGoals', l: 'أقل عدد للأهداف' }, { k: 'maxGoals', l: 'أكثر عدد للأهداف' }, { k: 'minGoalWeight', l: 'أقل وزن للهدف %' }, { k: 'maxGoalWeight', l: 'أعلى وزن للهدف %' }, { k: 'minQualGoals', l: 'أقل عدد للأهداف النوعية' },
     { k: 'minGoalMonths', l: 'أقل مدة للهدف (أشهر)' }, { k: 'consentDays', l: 'مهلة موافقة الموظف (أيام عمل)' }, { k: 'consentReminderDay', l: 'تذكير الموافقة في اليوم' },
     { k: 'actionReminderDays', l: 'تذكير بعد أيام عمل بلا إجراء' }, { k: 'newHirePlanDays', l: 'مهلة تخطيط الموظف الجديد (أيام عمل)' }, { k: 'directChangeUntil', l: 'آخر يوم للتعديل المباشر' },
     { k: 'devGoalMax', l: 'أقصى طول للهدف التطويري' }, { k: 'devMethodsMax', l: 'أقصى عدد لطرق التطوير' },

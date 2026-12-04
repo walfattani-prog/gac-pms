@@ -14,7 +14,7 @@ namespace Gac.Pms.Api;
 /// </summary>
 public static class Changes
 {
-    public static readonly string[] OpenStates = ["awaiting_hr", "returned"];
+    public static readonly string[] OpenStates = ["awaiting_manager", "returned_emp", "awaiting_hr", "returned"];
     private static readonly string[] Progresses = ["on_track", "at_risk", "off_track"];
     private static readonly string[] CheckInPhases = ["checkin1", "checkin2"];
     private static readonly Dictionary<string, string> AllowedTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -45,9 +45,11 @@ public static class Changes
         public DateTime? DecidedAt { get; set; }
         public string DecisionNote { get; set; } = "";
         public bool IsException { get; set; }
+        public bool ByEmployee { get; set; }
+        public string? EndorseNote { get; set; }
     }
 
-    private const string RequestSelect = "SELECT Id, CycleEmployeeId, [State], BaseVersion, Proposed, Reason, RequestedBy, OnBehalfOfEmployeeId, SubmittedAt, DecidedBy, DecidedAt, DecisionNote, IsException FROM dbo.GoalChangeRequests";
+    private const string RequestSelect = "SELECT Id, CycleEmployeeId, [State], BaseVersion, Proposed, Reason, RequestedBy, OnBehalfOfEmployeeId, SubmittedAt, DecidedBy, DecidedAt, DecisionNote, IsException, ByEmployee, EndorseNote FROM dbo.GoalChangeRequests";
 
     private static async Task<RequestRow> LoadRequest(SqlConnection db, int id, IDbTransaction? tx) =>
         await db.QuerySingleOrDefaultAsync<RequestRow>(RequestSelect + " WHERE Id = @id", new { id }, tx) ?? throw NotFound("الطلب غير موجود.");
@@ -79,16 +81,18 @@ public static class Changes
             await using var tx = (SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable);
             var r = await Planning.LoadRecord(db, id, tx);
             var roles = await Planning.RolesFor(db, me, r, tx);
-            if (!roles.Manager) throw Forbidden("تغيير الأهداف للمدير المباشر أو من يفوّضه.");
+            // كل مستخدم موظف: يطلب تغيير أهدافه بنفسه فيُرفع الطلب لمديره المباشر، والمدير يغيّر أهداف فريقه
+            var byEmployee = !roles.Manager && roles.Employee;
+            if (!roles.Manager && !byEmployee) throw Forbidden("تغيير الأهداف للموظف نفسه أو مديره المباشر أو من يفوّضه.");
             var mode = await ModeFor(db, r, tx);
             if (mode.Kind == "closed") throw Bad(mode.Why!);
             if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.GoalChangeRequests WHERE CycleEmployeeId = @id AND [State] IN @open", new { id, open = OpenStates }, tx) > 0)
-                throw Bad("يوجد طلب تغيير مفتوح لهذا الموظف. حدّثه أو اسحبه أولاً.");
+                throw Bad(byEmployee ? "لديك طلب تغيير مفتوح. حدّثه أو اسحبه أولاً." : "يوجد طلب تغيير مفتوح لهذا الموظف. حدّثه أو اسحبه أولاً.");
             var reason = (req.Reason ?? "").Trim();
             if (reason == "") throw Bad("اكتب سبب التغيير (BR-CHG-04).");
             var goals = await Validate(db, r, req.Goals, tx);
 
-            if (mode.Kind == "direct")
+            if (mode.Kind == "direct" && !byEmployee)
             {
                 if ((req.Attachments ?? []).Count > 0) throw Bad("المرفقات لطلبات التغيير بعد نهاية الربع الأول فقط.");
                 var before = await Planning.Snapshot(db, id, tx);
@@ -103,10 +107,18 @@ public static class Changes
             }
 
             var files = Files(req.Attachments);
-            var rid = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.GoalChangeRequests (CycleEmployeeId, [State], BaseVersion, Proposed, Reason, RequestedBy, OnBehalfOfEmployeeId, SubmittedAt, IsException)
- OUTPUT INSERTED.Id VALUES (@id, 'new', @v, @p, @reason, @u, @behalf, @now, @ex)",
-                new { id, v = r.PlanVersion, p = JsonSerializer.Serialize(goals, Json), reason, u = me.UserId, behalf = roles.ManagerActingFor, now = AppClock.UtcNow, ex = mode.Exception }, tx);
+            var rid = await db.ExecuteScalarAsync<int>(@"INSERT INTO dbo.GoalChangeRequests (CycleEmployeeId, [State], BaseVersion, Proposed, Reason, RequestedBy, OnBehalfOfEmployeeId, SubmittedAt, IsException, ByEmployee)
+ OUTPUT INSERTED.Id VALUES (@id, 'new', @v, @p, @reason, @u, @behalf, @now, @ex, @byEmployee)",
+                new { id, v = r.PlanVersion, p = JsonSerializer.Serialize(goals, Json), reason, u = me.UserId, behalf = roles.ManagerActingFor, now = AppClock.UtcNow, ex = mode.Exception, byEmployee }, tx);
             await SaveFiles(db, tx, rid, files, me.UserId);
+            if (byEmployee)
+            {
+                await Move(db, tx, me, r, rid, "propose", "new", null, reason);
+                await Audit(db, tx, me, "رفع الموظف طلب تغيير أهدافه لمديره المباشر", "change", rid, await Planning.EmployeeName(db, r.EmployeeId, tx), await Planning.Snapshot(db, id, tx), new { goals }, reason);
+                await Notify.ToManager(db, tx, "NT-05E", r, new() { ["note"] = reason });
+                await tx.CommitAsync();
+                return Results.Ok(new { mode = "employee", requestId = rid });
+            }
             await Move(db, tx, me, r, rid, "submit", "new", roles.ManagerActingFor, reason);
             await Audit(db, tx, me, "رفع طلب تغيير أهداف (BR-CHG-02)", "change", rid, await Planning.EmployeeName(db, r.EmployeeId, tx), await Planning.Snapshot(db, id, tx), new { goals }, reason);
             await ToSpecialists(db, tx, "NT-05N", r, new() { ["author"] = me.DisplayName, ["note"] = reason });
@@ -123,8 +135,10 @@ public static class Changes
             var q = await LoadRequest(db, rid, tx);
             var r = await Planning.LoadRecord(db, q.CycleEmployeeId, tx);
             var roles = await Planning.RolesFor(db, me, r, tx);
-            if (!roles.Manager) throw Forbidden();
-            if (q.State != "returned") throw Bad("يُعدَّل الطلب بعد إعادته من الموارد البشرية فقط.");
+            var employeeEdit = q.State == "returned_emp";
+            if (employeeEdit ? !roles.Employee : !roles.Manager) throw Forbidden();
+            if (!employeeEdit && q.State != "returned") throw Bad("يُعدَّل الطلب بعد إعادته فقط.");
+            if (employeeEdit && (await ModeFor(db, r, tx)) is { Kind: "closed" } closed) throw Bad(closed.Why!);
             var reason = (req.Reason ?? "").Trim();
             if (reason == "") throw Bad("اكتب سبب التغيير (BR-CHG-04).");
             var goals = await Validate(db, r, req.Goals, tx);
@@ -132,9 +146,10 @@ public static class Changes
             await db.ExecuteAsync("UPDATE dbo.GoalChangeRequests SET Proposed = @p, Reason = @reason, SubmittedAt = @now, BaseVersion = @v WHERE Id = @rid",
                 new { rid, p = JsonSerializer.Serialize(goals, Json), reason, now = AppClock.UtcNow, v = r.PlanVersion }, tx);
             await SaveFiles(db, tx, rid, files, me.UserId);
-            await Move(db, tx, me, r, rid, "resubmit", q.State, roles.ManagerActingFor, reason);
+            await Move(db, tx, me, r, rid, "resubmit", q.State, employeeEdit ? null : roles.ManagerActingFor, reason);
             await Audit(db, tx, me, "إعادة رفع طلب تغيير الأهداف", "change", rid, await Planning.EmployeeName(db, r.EmployeeId, tx), JsonSerializer.Deserialize<object>(q.Proposed), new { goals }, reason);
-            await ToSpecialists(db, tx, "NT-05N", r, new() { ["author"] = me.DisplayName, ["note"] = reason });
+            if (employeeEdit) await Notify.ToManager(db, tx, "NT-05E", r, new() { ["note"] = reason });
+            else await ToSpecialists(db, tx, "NT-05N", r, new() { ["author"] = me.DisplayName, ["note"] = reason });
             await tx.CommitAsync();
             return Results.NoContent();
         });
@@ -147,11 +162,72 @@ public static class Changes
             var q = await LoadRequest(db, rid, tx);
             var r = await Planning.LoadRecord(db, q.CycleEmployeeId, tx);
             var roles = await Planning.RolesFor(db, me, r, tx);
-            if (!roles.Manager) throw Forbidden();
-            await Move(db, tx, me, r, rid, "withdraw", q.State, roles.ManagerActingFor, "");
+            var mine = q.State is "awaiting_manager" or "returned_emp";
+            if (mine ? !roles.Employee : !roles.Manager) throw Forbidden();
+            await Move(db, tx, me, r, rid, "withdraw", q.State, mine ? null : roles.ManagerActingFor, "");
             await Audit(db, tx, me, "سحب طلب تغيير الأهداف", "change", rid, await Planning.EmployeeName(db, r.EmployeeId, tx));
             await tx.CommitAsync();
             return Results.NoContent();
+        });
+
+        // مراجعة المدير المباشر لطلب رفعه الموظف: يعتمده مباشرة حتى نهاية فترة التعديل المباشر، أو يؤيده للموارد البشرية بعدها، أو يعيده، أو يرفضه
+        api.MapPost("/changes/{rid:int}/review", async (HttpContext ctx, int rid, DecisionReq req) =>
+        {
+            await using var db = await Open();
+            var me = await Me(ctx, db);
+            var action = req.Decision is "approve" or "reject" or "return" ? req.Decision : throw Bad("اختر القرار.");
+            var note = (req.Note ?? "").Trim();
+            await using var tx = (SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable);
+            var q = await LoadRequest(db, rid, tx);
+            var r = await Planning.LoadRecord(db, q.CycleEmployeeId, tx);
+            var roles = await Planning.RolesFor(db, me, r, tx);
+            if (!roles.Manager) throw Forbidden("مراجعة طلب الموظف للمدير المباشر أو من يفوّضه.");
+            if (q.State != "awaiting_manager") throw Bad("هذا الطلب ليس بانتظار المدير.");
+            var name = await Planning.EmployeeName(db, r.EmployeeId, tx);
+            string decision;
+            if (action == "approve")
+            {
+                if (r.State != "approved") throw Bad("سجل التخطيط لم يعد معتمداً. أعد الطلب للموظف.");
+                if (r.PlanVersion != q.BaseVersion) throw Bad("تغيّرت الأهداف النافذة بعد رفع الطلب. أعد الطلب للموظف ليحدّثه.");
+                var mode = await ModeFor(db, r, tx);
+                if (mode.Kind == "closed") throw Bad(mode.Why!);
+                var goals = JsonSerializer.Deserialize<List<GoalReq>>(q.Proposed, Json) ?? [];
+                var form = await Planning.CurrentAsRequest(db, r.Id, tx);
+                var issues = PlanRules.Check(await Planning.RulesContext(db, r, tx), goals, form.DevPlan!);
+                if (issues.Any(i => i.Blocking)) throw new RuleException(issues);
+                await db.ExecuteAsync("UPDATE dbo.GoalChangeRequests SET EndorsedBy = @u, EndorsedAt = @now, EndorseNote = @note WHERE Id = @rid", new { rid, u = me.UserId, now = AppClock.UtcNow, note }, tx);
+                if (mode.Kind == "direct")
+                {
+                    var before = await Planning.Snapshot(db, r.Id, tx);
+                    await Planning.WriteGoals(db, tx, r.Id, goals, true);
+                    var after = await Planning.Snapshot(db, r.Id, tx);
+                    await NewVersion(db, tx, r, "request", q.Reason, q.RequestedBy, me.UserId, rid);
+                    await db.ExecuteAsync("UPDATE dbo.GoalChangeRequests SET DecidedBy = @u, DecidedAt = @now, DecisionNote = @note WHERE Id = @rid", new { rid, u = me.UserId, now = AppClock.UtcNow, note }, tx);
+                    await Move(db, tx, me, r, rid, "mgr_approve", q.State, roles.ManagerActingFor, note);
+                    await Audit(db, tx, me, "اعتماد المدير طلب الموظف لتغيير أهدافه (BR-CHG-01)", "plan", r.Id, name, before, after, note);
+                    decision = "اعتمد";
+                }
+                else
+                {
+                    await Move(db, tx, me, r, rid, "endorse", q.State, roles.ManagerActingFor, note);
+                    await Audit(db, tx, me, "تأييد المدير طلب الموظف ورفعه للموارد البشرية (BR-CHG-02)", "change", rid, name, reason: note);
+                    await ToSpecialists(db, tx, "NT-05N", r, new() { ["author"] = me.DisplayName, ["note"] = q.Reason });
+                    decision = "أيّد ورفع للموارد البشرية";
+                }
+            }
+            else
+            {
+                if (note == "") throw Bad("اكتب السبب؛ الرفض والإعادة يتطلبان سبباً (BR-WF-01).");
+                await db.ExecuteAsync(action == "reject"
+                    ? "UPDATE dbo.GoalChangeRequests SET DecidedBy = @u, DecidedAt = @now, DecisionNote = @note WHERE Id = @rid"
+                    : "UPDATE dbo.GoalChangeRequests SET DecisionNote = @note WHERE Id = @rid", new { rid, u = me.UserId, now = AppClock.UtcNow, note }, tx);
+                await Move(db, tx, me, r, rid, action == "reject" ? "mgr_reject" : "mgr_return", q.State, roles.ManagerActingFor, note);
+                await Audit(db, tx, me, action == "reject" ? "رفض المدير طلب الموظف لتغيير أهدافه" : "إعادة المدير طلب تغيير الأهداف للموظف", "change", rid, name, reason: note);
+                decision = action == "reject" ? "رفض" : "أعاد إليك للتعديل";
+            }
+            await Notify.Planning(db, tx, "NT-05R", r, r.EmployeeId, new() { ["decision"] = decision, ["note"] = note == "" ? "" : "الملاحظة: " + note });
+            await tx.CommitAsync();
+            return Results.Ok(new { state = (await LoadRequest(db, rid, null)).State });
         });
 
         // قرار الموارد البشرية: اعتماد، رفض، أو إعادة مع سبب (US-12)
@@ -190,7 +266,7 @@ public static class Changes
             var decision = action switch { "approve" => "اعتُمد", "reject" => "رُفض", _ => "أُعيد للتعديل" };
             var vars = new Dictionary<string, string> { ["decision"] = decision, ["note"] = note == "" ? "" : "الملاحظة: " + note };
             await Notify.ToManager(db, tx, "NT-05D", r, vars);
-            if (action == "approve") await Notify.Planning(db, tx, "NT-05D", r, r.EmployeeId, vars);
+            if (action == "approve" || (q.ByEmployee && action == "reject")) await Notify.Planning(db, tx, "NT-05D", r, r.EmployeeId, vars);
             await tx.CommitAsync();
             return Results.Ok(new { state = (await LoadRequest(db, rid, null)).State });
         });
@@ -232,17 +308,19 @@ public static class Changes
             var attachments = await db.QueryAsync("SELECT Id, FileName, SizeBytes, UploadedAt FROM dbo.ChangeAttachments WHERE RequestId = @rid ORDER BY Id", new { rid });
             var names = await db.QuerySingleAsync<(string Employee, string Requester, string? Decider)>(@"SELECT e.FullName, ru.DisplayName, du.DisplayName FROM dbo.Employees e, dbo.Users ru
  LEFT JOIN dbo.Users du ON du.Id = @d WHERE e.Id = @emp AND ru.Id = @req", new { emp = r.EmployeeId, req = q.RequestedBy, d = q.DecidedBy });
-            var stale = q.State == "awaiting_hr" && r.PlanVersion != q.BaseVersion;
+            var stale = q.State is "awaiting_hr" or "awaiting_manager" && r.PlanVersion != q.BaseVersion;
+            var mine = q.State is "awaiting_manager" or "returned_emp";
             return Results.Ok(new
             {
-                q.Id, q.CycleEmployeeId, q.State, q.Reason, q.SubmittedAt, q.DecidedAt, q.DecisionNote, q.IsException,
+                q.Id, q.CycleEmployeeId, q.State, q.Reason, q.SubmittedAt, q.DecidedAt, q.DecisionNote, q.IsException, q.ByEmployee, q.EndorseNote,
                 employee = names.Employee, requestedBy = names.Requester, decidedBy = names.Decider,
                 current, proposed, diff = Diff(current, proposed), attachments, stale,
                 can = new
                 {
                     decide = me.Has("specialist") && q.State == "awaiting_hr" && q.RequestedBy != me.UserId,
-                    edit = roles.Manager && q.State == "returned",
-                    withdraw = roles.Manager && OpenStates.Contains(q.State),
+                    review = roles.Manager && q.State == "awaiting_manager",
+                    edit = (roles.Manager && q.State == "returned") || (roles.Employee && q.State == "returned_emp"),
+                    withdraw = mine ? roles.Employee : roles.Manager && OpenStates.Contains(q.State),
                 },
             });
         });
@@ -320,7 +398,7 @@ public static class Changes
  LEFT JOIN dbo.ExecDepts x ON x.Id = e.ExecDeptId LEFT JOIN dbo.Employees m ON m.Id = r.ManagerId
  JOIN dbo.Users ru ON ru.Id = q.RequestedBy LEFT JOIN dbo.Users du ON du.Id = q.DecidedBy
  WHERE q.[State] <> 'new' AND (@cycleId IS NULL OR r.CycleId = @cycleId) AND (@state IS NULL OR q.[State] = @state)
- ORDER BY CASE WHEN q.[State] = 'awaiting_hr' THEN 0 ELSE 1 END, q.SubmittedAt DESC", new { cycleId, state })).ToList();
+ ORDER BY CASE WHEN q.[State] IN ('awaiting_hr', 'awaiting_manager') THEN 0 ELSE 1 END, q.SubmittedAt DESC", new { cycleId, state })).ToList();
         if (!hr) rows = rows.Where(x => x.ManagerId is int m && acting.Contains(m)).ToList();
         var holidays = await WorkDays.Holidays(db);
         foreach (var x in rows)
@@ -460,8 +538,10 @@ public static class Changes
             exceptionUntil = r.ChangeExceptionUntil,
             openRequest = open,
             requests = count,
-            canChange = roles.Manager && hasGoals && mode.Kind != "closed" && open is null,
-            canUpdate = roles.Manager && hasGoals && open?.State == "returned",
+            asEmployee = !roles.Manager && roles.Employee,
+            canChange = (roles.Manager || roles.Employee) && hasGoals && mode.Kind != "closed" && open is null,
+            canUpdate = hasGoals && ((roles.Manager && open?.State == "returned") || (roles.Employee && open?.State == "returned_emp")),
+            canReview = roles.Manager && open?.State == "awaiting_manager",
             canGrantException = me.Has("specialist") && hasGoals && r.State == "approved" && mode.Kind == "closed" && mode.Why?.Contains("BR-CHG-03") == true,
         };
     }

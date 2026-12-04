@@ -28,7 +28,7 @@ interface Form {
   change: {
     mode: 'direct' | 'request' | 'closed'; why: string | null; directUntil: string; exception: boolean; exceptionUntil: string | null;
     openRequest: { id: number; state: string; submittedAt: string; reason: string; decisionNote: string } | null; requests: number;
-    canChange: boolean; canUpdate: boolean; canGrantException: boolean;
+    asEmployee: boolean; canChange: boolean; canUpdate: boolean; canReview: boolean; canGrantException: boolean;
   };
   versions: { versionNo: number; kind: string; reason: string; createdAt: string; approvedBy: string | null; requestedBy: string | null; changeRequestId: number | null;
     changes: { goal: number; field: string; before: string | null; after: string | null }[] }[];
@@ -202,28 +202,31 @@ interface Attachment { fileName: string; contentType: string; base64: string; }
       <header class="row-head"><h2>تغيير الأهداف</h2>
         @if (f.change.openRequest; as q) { <button class="btn sm" (click)="s.go('changes', q.id)">طلب #{{ q.id }} — {{ s.stageStateName('change', q.state) }}</button> }
       </header>
-      @if (f.change.mode === 'direct') {
+      @if (f.change.asEmployee && f.change.mode !== 'closed') {
+        <p class="sub">يمكنك طلب تغيير أهدافك المعتمدة: عدّلها واكتب السبب، فيُرفع الطلب لمديرك المباشر.@if (f.change.mode === 'direct') { يعتمده المدير مباشرة حتى {{ date(f.change.directUntil) }}. } @else { وبعد تأييده يعتمده مختص إدارة الأداء. } وتبقى أهدافك الحالية نافذة حتى الاعتماد.</p>
+      } @else if (f.change.mode === 'direct') {
         <p class="sub">حتى {{ date(f.change.directUntil) }} يعدّل المدير المباشر الأهداف مباشرة، ويتحقق النظام من القواعد ويُبلَّغ الموظف، ويُحفظ إصدار جديد (<bdi>BR-CHG-01</bdi>).</p>
       } @else if (f.change.mode === 'request') {
         <p class="sub">انتهت فترة التعديل المباشر في {{ date(f.change.directUntil) }}. يُرفع التغيير طلباً بالأسباب والمرفقات يعتمده مختص إدارة الأداء، وتبقى الأهداف الحالية نافذة حتى الاعتماد (<bdi>BR-CHG-02</bdi>).@if (f.change.exception) { <b> استثناء من الموارد البشرية حتى {{ date(f.change.exceptionUntil) }}.</b> }</p>
       } @else { <p class="sub">{{ f.change.why }}</p> }
-      @if (f.change.openRequest?.state === 'returned') {
+      @if (f.change.openRequest?.state === 'returned' || f.change.openRequest?.state === 'returned_emp') {
         <div class="issues soft"><b>أُعيد الطلب للتعديل:</b> {{ f.change.openRequest?.decisionNote }}</div>
       }
       @if (changing()) {
         <label class="field">سبب التغيير ومبرراته (إلزامي)<textarea rows="3" [(ngModel)]="changeReason"></textarea></label>
-        @if (f.change.mode === 'request' || changing() === 'update') {
+        @if (f.change.mode === 'request' || f.change.asEmployee || changing() === 'update') {
           <label class="field">المرفقات <small>(PDF أو Word أو Excel أو PowerPoint أو صور، 5 ميجابايت للملف، 5 ملفات بحد أقصى)</small>
             <input type="file" multiple accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg" (change)="pickFiles($event)"></label>
           @if (files.length) { <p class="muted">@for (x of files; track x.fileName) { {{ x.fileName }}@if (!$last) {، } }</p> }
         }
         <div class="inline">
-          <button class="btn primary" (click)="submitChange()" [disabled]="busy() || !changeReason.trim()">{{ f.change.mode === 'direct' && changing() === 'new' ? 'حفظ التعديل وإبلاغ الموظف' : changing() === 'update' ? 'إعادة رفع الطلب' : 'رفع طلب التغيير' }}</button>
+          <button class="btn primary" (click)="submitChange()" [disabled]="busy() || !changeReason.trim()">{{ f.change.asEmployee && changing() === 'new' ? 'رفع الطلب لمديري' : f.change.mode === 'direct' && changing() === 'new' ? 'حفظ التعديل وإبلاغ الموظف' : changing() === 'update' ? 'إعادة رفع الطلب' : 'رفع طلب التغيير' }}</button>
           <button class="btn" (click)="cancelChange()" [disabled]="busy()">إلغاء</button>
         </div>
       } @else {
         <div class="inline">
-          @if (f.change.canChange) { <button class="btn primary" (click)="startChange()">{{ f.change.mode === 'direct' ? 'تعديل الأهداف' : 'طلب تغيير الأهداف' }}</button> }
+          @if (f.change.canChange) { <button class="btn primary" (click)="startChange()">{{ f.change.asEmployee ? 'طلب تغيير أهدافي' : f.change.mode === 'direct' ? 'تعديل الأهداف' : 'طلب تغيير الأهداف' }}</button> }
+          @if (f.change.canReview) { <button class="btn primary" (click)="s.go('changes', f.change.openRequest!.id)">مراجعة طلب الموظف</button> }
           @if (f.change.canUpdate) { <button class="btn primary" (click)="startUpdate()">تحديث الطلب المُعاد</button> }
           @if (f.change.canGrantException) { <button class="btn" (click)="grantException()">منح استثناء لرفع طلب تغيير</button> }
         </div>
@@ -864,10 +867,10 @@ export class PlanPage {
     try {
       if (this.changing() === 'update') {
         await this.api.put(`/api/changes/${f.change.openRequest!.id}`, body);
-        this.s.say('أُعيد رفع الطلب إلى مختص إدارة الأداء.');
+        this.s.say(f.change.openRequest?.state === 'returned_emp' ? 'أُعيد رفع الطلب لمديرك المباشر.' : 'أُعيد رفع الطلب إلى مختص إدارة الأداء.');
       } else {
         const r = await this.api.post<{ mode: string }>(`/api/planning/records/${f.record.id}/changes`, body);
-        this.s.say(r.mode === 'direct' ? 'عُدّلت الأهداف وأُبلغ الموظف.' : 'رُفع الطلب إلى مختص إدارة الأداء، والأهداف الحالية نافذة حتى اعتماده.');
+        this.s.say(r.mode === 'employee' ? 'رُفع طلبك لمديرك المباشر، وأهدافك الحالية نافذة حتى اعتماده.' : r.mode === 'direct' ? 'عُدّلت الأهداف وأُبلغ الموظف.' : 'رُفع الطلب إلى مختص إدارة الأداء، والأهداف الحالية نافذة حتى اعتماده.');
       }
       await this.load(f.record.id);
     } catch (e) { this.handle(e); } finally { this.busy.set(false); }

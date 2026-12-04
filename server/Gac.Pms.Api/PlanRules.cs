@@ -30,8 +30,12 @@ public static class PlanRules
                 Add("BR-PLN-01", min == max ? $"عدد الأهداف يجب أن يكون {min}." : $"عدد الأهداف (الذكية والنوعية معاً) يجب أن يكون من {min} إلى {max}، والحالي {goals.Count}.");
 
             for (var i = 0; i < goals.Count; i++)
+            {
                 if (goals[i].Weight < s.MinGoalWeight)
                     Add("BR-PLN-02", $"وزن الهدف {i + 1} أقل من {s.MinGoalWeight:0.##}%.");
+                if (goals.Count > 1 && goals[i].Weight > s.MaxGoalWeight)
+                    Add("BR-PLN-02", $"وزن الهدف {i + 1} أعلى من {s.MaxGoalWeight:0.##}%.");
+            }
             var total = goals.Sum(g => g.Weight);
             if (goals.Count > 0 && total != 100m)
                 Add("BR-PLN-02", $"مجموع أوزان الأهداف يجب أن يكون 100% بالضبط، والحالي {total:0.##}%.");

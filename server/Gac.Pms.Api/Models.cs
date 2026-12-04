@@ -8,7 +8,7 @@ public record GradeReq(string Code, int Rank, string? Name, bool? IsActive);
 public record HolidayReq(DateTime Date, string? Name);
 public record UserReq(string? Email, string? DisplayName, int? EmployeeId, List<string>? Roles, string? Password, bool? IsActive, bool? MustChangePassword);
 public record BulkAccountsReq(string? Password, List<int>? EmployeeIds);
-public record DelegationReq(int FromEmployeeId, int ToEmployeeId, DateTime StartDate, DateTime EndDate, string? Reason);
+public record DelegationReq(int FromEmployeeId, int ToEmployeeId, DateTime StartDate, DateTime EndDate, string? Reason, decimal? MaxGoalWeight = null);
 public record ReasonReq(string? Reason);
 public record TextReq(string? Text);
 
@@ -88,6 +88,7 @@ public class SettingsRow
     public int MinGoals { get; set; }
     public int MaxGoals { get; set; }
     public decimal MinGoalWeight { get; set; }
+    public decimal MaxGoalWeight { get; set; } = 55;
     public int MinQualGoals { get; set; }
     public int MinGoalMonths { get; set; }
     public int ConsentDays { get; set; }

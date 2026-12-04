@@ -29,7 +29,7 @@ public static class Cycles
             await Me(ctx, db);
             var cycle = await Cycle(db, id);
             using var g = await db.QueryMultipleAsync(@"
-SELECT CycleId, MinGoals, MaxGoals, MinGoalWeight, MinQualGoals, MinGoalMonths, ConsentDays, ConsentReminderDay, ActionReminderDays, NewHirePlanDays, DirectChangeUntil, GoalTextMax, DevGoalMax, DevMethodsMax FROM dbo.CycleSettings WHERE CycleId = @id;
+SELECT CycleId, MinGoals, MaxGoals, MinGoalWeight, MaxGoalWeight, MinQualGoals, MinGoalMonths, ConsentDays, ConsentReminderDay, ActionReminderDays, NewHirePlanDays, DirectChangeUntil, GoalTextMax, DevGoalMax, DevMethodsMax FROM dbo.CycleSettings WHERE CycleId = @id;
 SELECT Code, Name, OpensOn, ClosesOn, Mandatory, IsOpen, SortOrder FROM dbo.CyclePhases WHERE CycleId = @id ORDER BY SortOrder;
 SELECT Code, Name, HasGoals, HasStandards, IsLeader, SortOrder FROM dbo.JobLevels WHERE CycleId = @id ORDER BY SortOrder;
 SELECT LevelCode, Code, Name, Weight, MaxScore, Source, SortOrder FROM dbo.LevelElements WHERE CycleId = @id ORDER BY LevelCode, SortOrder;
@@ -80,8 +80,8 @@ SELECT StandardId, [Level], [Text] FROM dbo.PerfStandardLevels;", new { id });
  SELECT @y, N'دورة الأداء ' + CAST(@y AS NVARCHAR(4)), DATEADD(YEAR, @shift, StartDate), DATEADD(YEAR, @shift, EndDate), Id FROM dbo.Cycles WHERE Id = @from",
                 new { y = r.Year, shift, from }, tx);
             await db.ExecuteAsync(@"
-INSERT INTO dbo.CycleSettings (CycleId, MinGoals, MaxGoals, MinGoalWeight, MinQualGoals, MinGoalMonths, ConsentDays, ConsentReminderDay, ActionReminderDays, NewHirePlanDays, DirectChangeUntil, GoalTextMax, DevGoalMax, DevMethodsMax)
- SELECT @id, MinGoals, MaxGoals, MinGoalWeight, MinQualGoals, MinGoalMonths, ConsentDays, ConsentReminderDay, ActionReminderDays, NewHirePlanDays, DATEADD(YEAR, @shift, DirectChangeUntil), GoalTextMax, DevGoalMax, DevMethodsMax FROM dbo.CycleSettings WHERE CycleId = @from;
+INSERT INTO dbo.CycleSettings (CycleId, MinGoals, MaxGoals, MinGoalWeight, MaxGoalWeight, MinQualGoals, MinGoalMonths, ConsentDays, ConsentReminderDay, ActionReminderDays, NewHirePlanDays, DirectChangeUntil, GoalTextMax, DevGoalMax, DevMethodsMax)
+ SELECT @id, MinGoals, MaxGoals, MinGoalWeight, MaxGoalWeight, MinQualGoals, MinGoalMonths, ConsentDays, ConsentReminderDay, ActionReminderDays, NewHirePlanDays, DATEADD(YEAR, @shift, DirectChangeUntil), GoalTextMax, DevGoalMax, DevMethodsMax FROM dbo.CycleSettings WHERE CycleId = @from;
 INSERT INTO dbo.CyclePhases (CycleId, Code, Name, OpensOn, ClosesOn, Mandatory, SortOrder) SELECT @id, Code, Name, DATEADD(YEAR, @shift, OpensOn), DATEADD(YEAR, @shift, ClosesOn), Mandatory, SortOrder FROM dbo.CyclePhases WHERE CycleId = @from;
 INSERT INTO dbo.JobLevels (CycleId, Code, Name, HasGoals, HasStandards, IsLeader, SortOrder) SELECT @id, Code, Name, HasGoals, HasStandards, IsLeader, SortOrder FROM dbo.JobLevels WHERE CycleId = @from;
 INSERT INTO dbo.LevelElements (CycleId, LevelCode, Code, Name, Weight, MaxScore, Source, SortOrder) SELECT @id, LevelCode, Code, Name, Weight, MaxScore, Source, SortOrder FROM dbo.LevelElements WHERE CycleId = @from;
@@ -105,16 +105,18 @@ INSERT INTO dbo.TitleCompetencies (TitleProfileId, CompetencyId, Mastery) SELECT
             var reason = RequireDecision(c, r.Reason);
             if (r.MinGoals < 1 || r.MaxGoals < r.MinGoals || r.MaxGoals > 12) throw Bad("حدود عدد الأهداف غير صحيحة.");
             if (r.MinGoalWeight <= 0 || r.MinGoalWeight * r.MinGoals > 100) throw Bad("الحد الأدنى لوزن الهدف غير صحيح.");
+            var maxWeight = r.MaxGoalWeight ?? 55m;
+            if (maxWeight < r.MinGoalWeight || maxWeight > 100 || maxWeight * r.MaxGoals < 100) throw Bad("الحد الأعلى لوزن الهدف يجب ألا يقل عن الحد الأدنى، وأن يسمح ببلوغ مجموع 100% بالحد الأعلى لعدد الأهداف.");
             if (r.ConsentDays < 1 || r.ConsentReminderDay < 1 || r.ConsentReminderDay > r.ConsentDays) throw Bad("مهلة الموافقة وتذكيرها غير صحيحين.");
             if (r.EndDate <= r.StartDate) throw Bad("تاريخ نهاية الدورة قبل بدايتها.");
             if (r.MinQualGoals < 0 || r.MinGoalMonths < 1 || r.ActionReminderDays < 1 || r.NewHirePlanDays < 1 || r.DevGoalMax < 20 || r.DevMethodsMax < 1)
                 throw Bad("قيمة غير صحيحة في الإعدادات.");
             var before = await db.QuerySingleAsync<SettingsRow>("SELECT * FROM dbo.CycleSettings WHERE CycleId = @id", new { id }, tx);
-            await db.ExecuteAsync(@"UPDATE dbo.CycleSettings SET MinGoals = @MinGoals, MaxGoals = @MaxGoals, MinGoalWeight = @MinGoalWeight, MinQualGoals = @MinQualGoals, MinGoalMonths = @MinGoalMonths,
+            await db.ExecuteAsync(@"UPDATE dbo.CycleSettings SET MinGoals = @MinGoals, MaxGoals = @MaxGoals, MinGoalWeight = @MinGoalWeight, MaxGoalWeight = @maxWeight, MinQualGoals = @MinQualGoals, MinGoalMonths = @MinGoalMonths,
  ConsentDays = @ConsentDays, ConsentReminderDay = @ConsentReminderDay, ActionReminderDays = @ActionReminderDays, NewHirePlanDays = @NewHirePlanDays, DirectChangeUntil = @DirectChangeUntil,
  GoalTextMax = @GoalTextMax, DevGoalMax = @DevGoalMax, DevMethodsMax = @DevMethodsMax WHERE CycleId = @id;
 UPDATE dbo.Cycles SET StartDate = @StartDate, EndDate = @EndDate WHERE Id = @id;",
-                new { r.MinGoals, r.MaxGoals, r.MinGoalWeight, r.MinQualGoals, r.MinGoalMonths, r.ConsentDays, r.ConsentReminderDay, r.ActionReminderDays, r.NewHirePlanDays, r.DirectChangeUntil, r.GoalTextMax, r.DevGoalMax, r.DevMethodsMax, r.StartDate, r.EndDate, id }, tx);
+                new { r.MinGoals, r.MaxGoals, r.MinGoalWeight, maxWeight, r.MinQualGoals, r.MinGoalMonths, r.ConsentDays, r.ConsentReminderDay, r.ActionReminderDays, r.NewHirePlanDays, r.DirectChangeUntil, r.GoalTextMax, r.DevGoalMax, r.DevMethodsMax, r.StartDate, r.EndDate, id }, tx);
             await Audit(db, tx, me, "تعديل إعدادات الدورة", "cycle", id, c.Name, before, r, reason);
             await tx.CommitAsync();
             return Results.NoContent();

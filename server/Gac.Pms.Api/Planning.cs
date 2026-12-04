@@ -253,7 +253,7 @@ public static class Planning
     public static async Task<PlanRules.Context> RulesContext(SqlConnection db, RecordRow r, IDbTransaction? tx)
     {
         using var g = await db.QueryMultipleAsync(@"
-SELECT CycleId, MinGoals, MaxGoals, MinGoalWeight, MinQualGoals, MinGoalMonths, ConsentDays, ConsentReminderDay, ActionReminderDays, NewHirePlanDays, DirectChangeUntil, GoalTextMax, DevGoalMax, DevMethodsMax FROM dbo.CycleSettings WHERE CycleId = @c;
+SELECT CycleId, MinGoals, MaxGoals, MinGoalWeight, MaxGoalWeight, MinQualGoals, MinGoalMonths, ConsentDays, ConsentReminderDay, ActionReminderDays, NewHirePlanDays, DirectChangeUntil, GoalTextMax, DevGoalMax, DevMethodsMax FROM dbo.CycleSettings WHERE CycleId = @c;
 SELECT Code, Name, HasGoals, HasStandards, IsLeader, SortOrder FROM dbo.JobLevels WHERE CycleId = @c AND Code = @l;
 SELECT [Year] FROM dbo.Cycles WHERE Id = @c;
 SELECT Id FROM dbo.QualGoals WHERE CycleId = @c AND IsActive = 1;

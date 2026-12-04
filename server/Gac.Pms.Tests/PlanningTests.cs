@@ -121,7 +121,12 @@ public sealed class PlanningTests(World w)
         Assert.True(n1.GetProperty("forcedExcluded").GetBoolean());
         var id = await w.RecordOf("N1");
         var form = await w.Form("N1", id);
-        var goals = new[] { World.Smart(1, 60), World.Smart(2, 40) };
+        // الحد الأعلى لوزن الهدف 55% (تعديل 4 ديسمبر 2026)
+        var heavy = new[] { World.Smart(1, 60), World.Smart(2, 40) };
+        var (sh, bh) = await w.Send(HttpMethod.Put, $"/api/planning/records/{id}", w.Tokens["N1"], new { goals = heavy, devPlan = new[] { World.Dev(form) }, submit = true });
+        Assert.Equal((HttpStatusCode)422, sh);
+        Assert.Contains(bh.GetProperty("issues").EnumerateArray(), i => i.GetProperty("message").GetString()!.Contains("أعلى من 55"));
+        var goals = new[] { World.Smart(1, 55), World.Smart(2, 45) };
         var (s, b) = await w.Send(HttpMethod.Put, $"/api/planning/records/{id}", w.Tokens["N1"], new { goals, devPlan = new[] { World.Dev(form) }, submit = true });
         Assert.True(s == HttpStatusCode.OK, b.ToString());
     }

@@ -40,9 +40,11 @@ public sealed class Phase2Tests(World w)
             Assert.Equal("direct", form.GetProperty("change").GetProperty("mode").GetString());
             Assert.True(form.GetProperty("change").GetProperty("canChange").GetBoolean());
 
-            // الموظف ومدير المدير لا يغيّران الأهداف
-            var (e1, _) = await w.Send(HttpMethod.Post, $"/api/planning/records/{id}/changes", w.Tokens["P4"], new { goals = Changed("هدف معدل"), reason = "سبب" });
-            Assert.Equal(HttpStatusCode.Forbidden, e1);
+            // الموظف يرفع طلباً لمديره (لا يغيّر مباشرة)، ومدير المدير لا يغيّر الأهداف
+            var (e1, eb) = await w.Send(HttpMethod.Post, $"/api/planning/records/{id}/changes", w.Tokens["P4"], new { goals = Changed("هدف معدل"), reason = "سبب" });
+            Assert.True(e1 == HttpStatusCode.OK, eb.ToString());
+            Assert.Equal("employee", eb.GetProperty("mode").GetString());
+            Assert.Equal(HttpStatusCode.NoContent, (await w.Send(HttpMethod.Post, $"/api/changes/{eb.GetProperty("requestId").GetInt32()}/withdraw", w.Tokens["P4"])).Status);
             var (e2, _) = await w.Send(HttpMethod.Post, $"/api/planning/records/{id}/changes", w.Tokens["M1"], new { goals = Changed("هدف معدل"), reason = "سبب" });
             Assert.Equal(HttpStatusCode.Forbidden, e2);
 
@@ -244,6 +246,49 @@ public sealed class Phase2Tests(World w)
             await w.Send(HttpMethod.Post, "/api/jobs/run", w.Admin);
             var (_, mgrNotes2) = await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens["S1"]);
             Assert.Contains(mgrNotes2.EnumerateArray(), n => n.GetProperty("code").GetString() == "NT-04");
+        }
+        finally { AppClock.FixedUtc = World.Start; }
+    }
+
+    // تعديل 4 ديسمبر 2026: كل موظف يطلب تغيير أهدافه؛ يعتمده مديره في فترة التعديل المباشر، ويؤيده للموارد البشرية بعدها
+    [Fact]
+    public async Task Employee_requests_goal_change()
+    {
+        var id = await w.Approved("Z5", "F1");
+        try
+        {
+            AppClock.FixedUtc = At(3, 20);
+            Assert.True((await w.Form("Z5", id)).GetProperty("change").GetProperty("canChange").GetBoolean());
+            var (s1, b1) = await w.Send(HttpMethod.Post, $"/api/planning/records/{id}/changes", w.Tokens["Z5"], new { goals = Changed("هدف يقترحه الموظف"), reason = "تغيّرت أولويات الإدارة" });
+            Assert.True(s1 == HttpStatusCode.OK, b1.ToString());
+            var rid = b1.GetProperty("requestId").GetInt32();
+            Assert.Equal("رفع نسبة إنجاز المهام 1", await GoalText("Z5", id)); // النافذ لم يتغير
+            Assert.True((await w.Form("F1", id)).GetProperty("change").GetProperty("canReview").GetBoolean());
+            Assert.Contains((await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens["F1"])).Body.EnumerateArray(), n => n.GetProperty("code").GetString() == "NT-05E");
+            // الموظف لا يراجع طلبه، والإعادة تتطلب سبباً
+            Assert.Equal(HttpStatusCode.Forbidden, (await w.Send(HttpMethod.Post, $"/api/changes/{rid}/review", w.Tokens["Z5"], new { decision = "approve" })).Status);
+            Assert.Equal(HttpStatusCode.BadRequest, (await w.Send(HttpMethod.Post, $"/api/changes/{rid}/review", w.Tokens["F1"], new { decision = "return", note = "" })).Status);
+            Assert.Equal(HttpStatusCode.OK, (await w.Send(HttpMethod.Post, $"/api/changes/{rid}/review", w.Tokens["F1"], new { decision = "return", note = "وضّح المستهدف" })).Status);
+            Assert.True((await w.Form("Z5", id)).GetProperty("change").GetProperty("canUpdate").GetBoolean());
+            Assert.Equal(HttpStatusCode.NoContent, (await w.Send(HttpMethod.Put, $"/api/changes/{rid}", w.Tokens["Z5"], new { goals = Changed("هدف يقترحه الموظف بعد التوضيح"), reason = "تغيّرت أولويات الإدارة" })).Status);
+            var (a1, ab1) = await w.Send(HttpMethod.Post, $"/api/changes/{rid}/review", w.Tokens["F1"], new { decision = "approve", note = "" });
+            Assert.True(a1 == HttpStatusCode.OK, ab1.ToString());
+            Assert.Equal("approved", ab1.GetProperty("state").GetString());
+            Assert.Equal("هدف يقترحه الموظف بعد التوضيح", await GoalText("Z5", id));
+            Assert.Contains((await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens["Z5"])).Body.EnumerateArray(), n => n.GetProperty("code").GetString() == "NT-05R");
+
+            // بعد نهاية الربع الأول: تأييد المدير يرفعه للموارد البشرية
+            AppClock.FixedUtc = At(6, 1);
+            var (s2, b2) = await w.Send(HttpMethod.Post, $"/api/planning/records/{id}/changes", w.Tokens["Z5"], new { goals = Changed("هدف منتصف العام"), reason = "مشروع جديد" });
+            Assert.True(s2 == HttpStatusCode.OK, b2.ToString());
+            var rid2 = b2.GetProperty("requestId").GetInt32();
+            var (a2, ab2) = await w.Send(HttpMethod.Post, $"/api/changes/{rid2}/review", w.Tokens["F1"], new { decision = "approve", note = "أؤيد" });
+            Assert.True(a2 == HttpStatusCode.OK, ab2.ToString());
+            Assert.Equal("awaiting_hr", ab2.GetProperty("state").GetString());
+            Assert.Equal("هدف يقترحه الموظف بعد التوضيح", await GoalText("Z5", id));
+            var (d, db) = await w.Send(HttpMethod.Post, $"/api/changes/{rid2}/decide", w.Tokens["H1"], new { decision = "approve", note = "" });
+            Assert.True(d == HttpStatusCode.OK, db.ToString());
+            Assert.Equal("هدف منتصف العام", await GoalText("Z5", id));
         }
         finally { AppClock.FixedUtc = World.Start; }
     }

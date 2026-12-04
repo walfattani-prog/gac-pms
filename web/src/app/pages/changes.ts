@@ -15,7 +15,8 @@ interface Detail {
   current: GoalView[]; proposed: GoalView[];
   diff: { goal: number; field: string; before: string | null; after: string | null }[];
   attachments: { id: number; fileName: string; sizeBytes: number; uploadedAt: string }[];
-  can: { decide: boolean; edit: boolean; withdraw: boolean };
+  byEmployee: boolean; endorseNote: string | null;
+  can: { decide: boolean; review: boolean; edit: boolean; withdraw: boolean };
 }
 
 /** طلبات تغيير الأهداف (PR-04، RP-03): سجل للموارد البشرية والمدراء، وتفاصيل الطلب وقراره. */
@@ -58,6 +59,19 @@ interface Detail {
         <ol class="goal-list">@for (g of d.proposed; track $index) { <li>{{ title(g) }} <span class="muted">{{ g.weight }}%</span></li> }</ol></article>
     </div>
 
+    @if (d.can.review) {
+      <article class="card">
+        <header><h2>مراجعة المدير المباشر</h2></header>
+        <p class="sub">رفع الموظف هذا الطلب لتغيير أهدافه. اعتمادك ينفّذه مباشرة حتى نهاية فترة التعديل المباشر، وبعدها يُرفع بتأييدك إلى مختص إدارة الأداء.</p>
+        <label class="field">الملاحظة (إلزامية للرفض والإعادة)<textarea rows="2" [(ngModel)]="note"></textarea></label>
+        <div class="inline">
+          <button class="btn primary" (click)="review('approve')" [disabled]="busy() || d.stale">اعتماد الطلب</button>
+          <button class="btn" (click)="review('return')" [disabled]="busy() || !note.trim()">إعادة للموظف</button>
+          <button class="btn danger" (click)="review('reject')" [disabled]="busy() || !note.trim()">رفض</button>
+        </div>
+      </article>
+    }
+    @if (d.endorseNote) { <article class="card"><p><b>تأييد المدير:</b> {{ d.endorseNote }}</p></article> }
     @if (d.can.decide) {
       <article class="card">
         <header><h2>قرار الموارد البشرية</h2></header>
@@ -129,7 +143,7 @@ export class ChangesPage {
   readonly err = signal('');
   readonly busy = signal(false);
   readonly issues = signal<Issue[]>([]);
-  readonly states = ['awaiting_hr', 'returned', 'approved', 'rejected', 'withdrawn'];
+  readonly states = ['awaiting_manager', 'returned_emp', 'awaiting_hr', 'returned', 'approved', 'rejected', 'withdrawn'];
   readonly date = fmtDate;
   filter = '';
   note = '';
@@ -169,6 +183,19 @@ export class ChangesPage {
     try {
       await this.api.post(`/api/changes/${id}/decide`, { decision, note: this.note });
       this.s.say({ approve: 'اعتُمد الطلب وحلّت الأهداف الجديدة محل السابقة، وأُبلغ المدير والموظف.', reject: 'رُفض الطلب وأُبلغ المدير.', return: 'أُعيد الطلب للمدير.' }[decision]);
+      await this.open(id);
+    } catch (e) {
+      if (e instanceof ApiError && e.issues.length) this.issues.set(e.issues);
+      this.s.fail(e);
+    } finally { this.busy.set(false); }
+  }
+
+  async review(decision: 'approve' | 'reject' | 'return') {
+    const id = this.requestId()!;
+    this.busy.set(true); this.issues.set([]);
+    try {
+      const r = await this.api.post<{ state: string }>(`/api/changes/${id}/review`, { decision, note: this.note });
+      this.s.say(decision === 'approve' ? (r.state === 'approved' ? 'اعتُمد الطلب وحلّت الأهداف الجديدة، وأُبلغ الموظف.' : 'أُيّد الطلب ورُفع إلى مختص إدارة الأداء.') : decision === 'reject' ? 'رُفض الطلب وأُبلغ الموظف.' : 'أُعيد الطلب للموظف.');
       await this.open(id);
     } catch (e) {
       if (e instanceof ApiError && e.issues.length) this.issues.set(e.issues);
