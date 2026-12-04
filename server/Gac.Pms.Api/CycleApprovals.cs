@@ -115,7 +115,7 @@ public static class CycleApprovals
             var q = await db.QuerySingleOrDefaultAsync<Row>(Select + " WHERE q.Id = @rid", new { rid }, tx) ?? throw NotFound("الطلب غير موجود.");
             if (q.State != "pending") throw Bad("الطلب ليس بانتظار الاعتماد.");
             if (q.RequestedBy == me.UserId) throw Forbidden("لا يعتمد مقدم الطلب طلبه.");
-            var cycleName = await db.ExecuteScalarAsync<string>("SELECT Name FROM dbo.Cycles WHERE Id = @id", new { id = q.CycleId }, tx);
+            var cycleName = await db.ExecuteScalarAsync<string>("SELECT Name FROM dbo.Cycles WHERE Id = @id", new { id = q.CycleId }, tx) ?? "";
             if (approve)
             {
                 if (q.Action == "launch") await Cycles.Launch(db, tx, me, q.CycleId);
