@@ -152,6 +152,7 @@ public sealed class World : IAsyncLifetime
     public async Task OpenPhase(string code)
     {
         var (s, b) = await Send(HttpMethod.Post, $"/api/cycles/{CycleId}/phases/{code}/open", Tokens["H1"], new { reason = "حلّ موعد المرحلة" });
+        if (s == HttpStatusCode.BadRequest && b.GetProperty("message").GetString() == "المرحلة مفتوحة.") return;
         Assert.True(s == HttpStatusCode.Accepted, "open: " + b);
         var (d, db) = await Send(HttpMethod.Post, $"/api/cycles/requests/{b.GetProperty("requestId").GetInt32()}/decide", Tokens["R1"], new { decision = "approve" });
         Assert.True(d == HttpStatusCode.OK, "approve open: " + db);

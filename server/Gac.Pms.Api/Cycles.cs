@@ -354,12 +354,12 @@ UPDATE dbo.Cycles SET StartDate = @StartDate, EndDate = @EndDate WHERE Id = @id;
 
         // الإطلاق وفتح التخطيط (PR-01 الخطوة 10، BR-LCH-01)
         // الإطلاق وفتح المراحل بمسار اعتماد (قرار 4 ديسمبر 2026): المختص يرفع الطلب، والمدير التنفيذي للموارد البشرية يعتمده — انظر CycleApprovals
-        api.MapPost("/cycles/{id:int}/launch", (HttpContext ctx, int id, ReasonReq? r) => CycleApprovals.Request(ctx, id, "launch", null, r?.Reason));
+        api.MapPost("/cycles/{id:int}/launch", async (HttpContext ctx, int id) => await CycleApprovals.Request(ctx, id, "launch", null, await CycleApprovals.Reason(ctx)));
 
         // فتح مرحلة بطلب يُعتمد، وإغلاقها مباشرة
-        api.MapPost("/cycles/{id:int}/phases/{code}/{op}", async (HttpContext ctx, int id, string code, string op, ReasonReq? r) =>
+        api.MapPost("/cycles/{id:int}/phases/{code}/{op}", async (HttpContext ctx, int id, string code, string op) =>
         {
-            if (op == "open") return await CycleApprovals.Request(ctx, id, "open", code, r?.Reason);
+            if (op == "open") return await CycleApprovals.Request(ctx, id, "open", code, await CycleApprovals.Reason(ctx));
             if (op != "close") throw NotFound("الإجراء غير معروف.");
             await using var db = await Open();
             var me = await Me(ctx, db, Config);

@@ -13,7 +13,7 @@ namespace Gac.Pms.Tests;
 public sealed class Phase4Tests(World w)
 {
     private static DateTime At(int month, int day) => new(2027, month, day, 6, 0, 0, DateTimeKind.Utc);
-    private Task Phase(string op) => w.Send(HttpMethod.Post, $"/api/cycles/{w.CycleId}/phases/yearend/{op}", w.Admin);
+    private Task Phase(string op) => op == "open" ? w.OpenPhase("yearend") : w.Send(HttpMethod.Post, $"/api/cycles/{w.CycleId}/phases/yearend/{op}", w.Admin);
     private async Task<JsonElement> Notes(string no) => (await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens[no])).Body;
     private static bool Has(JsonElement notes, string code) => notes.EnumerateArray().Any(n => n.GetProperty("code").GetString() == code);
 

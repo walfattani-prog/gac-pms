@@ -37,6 +37,13 @@ public static class CycleApprovals
 
     private static string Label(string action, string? phase, string cycle) => action == "launch" ? $"إطلاق {cycle} وفتح التخطيط" : $"فتح مرحلة {phase} في {cycle}";
 
+    /// <summary>السبب اختياري في جسم الطلب.</summary>
+    public static async Task<string?> Reason(HttpContext ctx)
+    {
+        if (!ctx.Request.HasJsonContentType()) return null;
+        try { return (await ctx.Request.ReadFromJsonAsync<ReasonReq>())?.Reason; } catch (System.Text.Json.JsonException) { return null; }
+    }
+
     /// <summary>رفع طلب إطلاق أو فتح مرحلة. يُتحقق من الموانع عند الرفع وعند الاعتماد.</summary>
     public static async Task<IResult> Request(HttpContext ctx, int id, string action, string? code, string? reasonText)
     {
