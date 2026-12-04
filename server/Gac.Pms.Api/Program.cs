@@ -186,6 +186,7 @@ Yearend.Map(api);
 Calibration.Map(api);
 Release.Map(api);
 Grievance.Map(api);
+CycleApprovals.Map(api);
 SpecialCases.Map(api);
 Reports.Map(api);
 Notify.Map(api);

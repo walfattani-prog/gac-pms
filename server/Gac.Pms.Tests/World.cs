@@ -65,6 +65,7 @@ public sealed class World : IAsyncLifetime
         ["K11", "موظف المعايرة 11", "أخصائي أول خدمات 11", "9", "4", "الخدمات العامة", "K1", "2019-01-01", "active"],
         ["K12", "موظف المعايرة 12", "أخصائي أول خدمات 12", "9", "4", "الخدمات العامة", "K1", "2019-01-01", "active"],
         ["K13", "سكرتير الخدمات", "سكرتير تنفيذي", "5", "4", "", "K1", "2019-01-01", "active"],
+        ["R1", "المدير التنفيذي للموارد البشرية", "مدير تنفيذي للموارد البشرية", "14", "2", "", "D1", "2016-01-01", "active"],
         ["H1", "مختص إدارة الأداء", "أخصائي أول إدارة أداء", "9", "2", "الأداء", "D1", "2019-01-01", "active"],
         // المرحلة السادسة: الحالات الخاصة في المالية
         ["Z1", "محاسب منقول", "محاسب أول", "9", "3", "المحاسبة", "F1", "2019-01-01", "active"],
@@ -90,7 +91,7 @@ public sealed class World : IAsyncLifetime
         foreach (var p in People.Skip(1))
         {
             var (us, ub) = await Send(HttpMethod.Post, "/api/users", Admin, new { email = p[0].ToLowerInvariant() + "@test.gac", displayName = p[1], employeeId = EmployeeIds[p[0]],
-                roles = p[0] == "D1" ? new[] { "deputy" } : p[0] == "H1" ? new[] { "specialist" } : Array.Empty<string>(), password = Password, mustChangePassword = false });
+                roles = p[0] == "D1" ? new[] { "deputy" } : p[0] == "H1" ? new[] { "specialist" } : p[0] == "R1" ? new[] { "hr_exec" } : Array.Empty<string>(), password = Password, mustChangePassword = false });
             Assert.True(us == HttpStatusCode.OK, "user: " + ub);
             Tokens[p[0]] = await Login(p[0].ToLowerInvariant() + "@test.gac", Password);
         }
@@ -104,8 +105,11 @@ public sealed class World : IAsyncLifetime
         CycleId = cycles.EnumerateArray().First(c => c.GetProperty("year").GetInt32() == 2027).GetProperty("id").GetInt32();
         var (ss, sb) = await Send(HttpMethod.Post, $"/api/cycles/{CycleId}/sync", Admin);
         Assert.True(ss == HttpStatusCode.OK, "sync: " + sb);
-        var (ls, lb) = await Send(HttpMethod.Post, $"/api/cycles/{CycleId}/launch", Admin);
-        Assert.True(ls == HttpStatusCode.NoContent, "launch: " + lb);
+        // الإطلاق بطلب يعتمده المدير التنفيذي للموارد البشرية
+        var (ls, lb) = await Send(HttpMethod.Post, $"/api/cycles/{CycleId}/launch", Admin, new { reason = "إطلاق دورة 2027" });
+        Assert.True(ls == HttpStatusCode.Accepted, "launch: " + lb);
+        var (ds, db) = await Send(HttpMethod.Post, $"/api/cycles/requests/{lb.GetProperty("requestId").GetInt32()}/decide", Tokens["R1"], new { decision = "approve" });
+        Assert.True(ds == HttpStatusCode.OK, "approve launch: " + db);
     }
 
     public Task DisposeAsync() { AppClock.FixedUtc = null; Factory.Dispose(); return Task.CompletedTask; }
@@ -144,6 +148,15 @@ public sealed class World : IAsyncLifetime
     }
 
     /// <summary>سجل معتمد بأربعة أهداف متساوية: يرسل الموظف، ويعتمد المدير، ويوافق الموظف.</summary>
+    /// <summary>فتح مرحلة بطلب من المختص واعتماد المدير التنفيذي للموارد البشرية.</summary>
+    public async Task OpenPhase(string code)
+    {
+        var (s, b) = await Send(HttpMethod.Post, $"/api/cycles/{CycleId}/phases/{code}/open", Tokens["H1"], new { reason = "حلّ موعد المرحلة" });
+        Assert.True(s == HttpStatusCode.Accepted, "open: " + b);
+        var (d, db) = await Send(HttpMethod.Post, $"/api/cycles/requests/{b.GetProperty("requestId").GetInt32()}/decide", Tokens["R1"], new { decision = "approve" });
+        Assert.True(d == HttpStatusCode.OK, "approve open: " + db);
+    }
+
     public async Task<int> Approved(string no, string manager)
     {
         var id = await RecordOf(no);

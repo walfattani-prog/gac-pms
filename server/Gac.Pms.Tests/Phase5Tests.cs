@@ -63,7 +63,7 @@ public sealed class Phase5Tests(World w)
         try
         {
             AppClock.FixedUtc = At(12, 12);
-            await w.Send(HttpMethod.Post, $"/api/cycles/{w.CycleId}/phases/yearend/open", w.Admin);
+            await w.OpenPhase("yearend");
             foreach (var k in new[] { "K2", "K3", "K4" }) await Evaluate(k, ids[k], 104, 5, 3);   // 5
             foreach (var k in new[] { "K5", "K6" }) await Evaluate(k, ids[k], 104, 5, 2);         // 4
             for (var i = 7; i <= 12; i++) await Evaluate($"K{i}", ids[$"K{i}"], 90, 3, 2);       // 3

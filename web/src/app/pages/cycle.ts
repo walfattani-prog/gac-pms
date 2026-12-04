@@ -34,6 +34,16 @@ interface Config {
       <p class="sub">{{ c.cycle.status === 'draft' ? 'الدورة مسودة: عدّل الإعدادات بحرية، ثم ابنِ قائمة المشمولين وأطلق الدورة.' : 'الدورة مطلقة: الإعدادات مقفلة، ولا يُعدَّل الإعداد أو الوزن أو الموعد إلا بقرار موثق (BR-CFG-04).' }}</p></div>
     @if (c.cycle.status === 'draft') { <button class="btn primary" (click)="launch()" [disabled]="busy()">إطلاق الدورة وفتح التخطيط</button> }
   </div>
+  @if (requests().length) {
+    <article class="card">
+      <header><h2>طلبات الإطلاق وفتح المراحل</h2></header>
+      <ul class="timeline">@for (q of requests(); track q.id) {
+        <li><b>{{ q.action === 'launch' ? 'إطلاق الدورة' : 'فتح ' + q.phaseName }} — {{ reqState(q.state) }}</b>
+          <span>{{ q.requestedByName }}@if (q.reason) { — {{ q.reason }} }@if (q.decidedByName) { · {{ q.decidedByName }}@if (q.decisionNote) { : {{ q.decisionNote }} } }</span>
+          @if (q.can.cancel) { <button class="btn sm ghost" (click)="cancelRequest(q.id)">سحب الطلب</button> }</li>
+      }</ul>
+    </article>
+  }
   @if (c.cycle.status !== 'draft') { <label class="field">رقم القرار وسببه (مطلوب لأي تعديل بعد الإطلاق)<input [(ngModel)]="reason"></label> }
   <div class="tabs" role="tablist">
     @for (t of tabs; track t.k) { <button role="tab" [class.on]="tab() === t.k" (click)="tab.set(t.k)">{{ t.l }}</button> }
@@ -127,6 +137,11 @@ export class CyclePage {
   readonly s = inject(State);
   private api = inject(Api);
   readonly cfg = signal<Config | null>(null);
+  readonly requests = signal<{ id: number; action: string; phaseName: string | null; state: string; reason: string; requestedByName: string; decidedByName: string | null; decisionNote: string; can: { cancel: boolean } }[]>([]);
+  reqState(st: string) { return ({ pending: 'بانتظار اعتماد المدير التنفيذي للموارد البشرية', approved: 'معتمد ونُفّذ', rejected: 'مرفوض', cancelled: 'مسحوب' } as Record<string, string>)[st] ?? st; }
+  async cancelRequest(rid: number) {
+    try { await this.api.post(`/api/cycles/requests/${rid}/cancel`); this.s.say('سُحب الطلب.'); await this.load(this.s.cycleId()!); } catch (e) { this.s.fail(e); }
+  }
   readonly busy = signal(false);
   readonly tab = signal('settings');
   readonly tabs = [{ k: 'settings', l: 'الإعدادات والمراحل' }, { k: 'levels', l: 'المستويات والأوزان' }, { k: 'profiles', l: 'مصفوفة الجدارات' }, { k: 'qual', l: 'بنك الأهداف النوعية' }, { k: 'kpis', l: 'مؤشرات الإدارات' }];
@@ -157,6 +172,7 @@ export class CyclePage {
   async load(id: number) {
     try {
       const c = await this.api.get<Config>(`/api/cycles/${id}/config`);
+      this.requests.set(await this.api.get(`/api/cycles/${id}/requests`));
       this.settings = { ...c.settings, directChangeUntil: String(c.settings['directChangeUntil']).slice(0, 10) };
       this.cycleDates = { start: c.cycle.startDate.slice(0, 10), end: c.cycle.endDate.slice(0, 10) };
       this.phases = c.phases.map(p => ({ ...p, opensOn: p.opensOn.slice(0, 10), closesOn: p.closesOn.slice(0, 10) }));
@@ -180,12 +196,18 @@ export class CyclePage {
     const op = p.isOpen ? 'close' : 'open';
     if (!confirm(op === 'open' ? `فتح مرحلة «${p.name}»؟ يُبلَّغ المشمولون إن كانت المراجعة نصف السنوية.` : `إغلاق مرحلة «${p.name}»؟`)) return;
     const id = this.s.cycleId();
-    return this.run(() => this.api.post(`/api/cycles/${id}/phases/${p.code}/${op}`), op === 'open' ? 'فُتحت المرحلة.' : 'أُغلقت المرحلة.');
+    if (op === 'open') {
+      const reason = prompt(`سبب فتح مرحلة «${p.name}» (يُرفع الطلب للمدير التنفيذي للموارد البشرية لاعتماده):`);
+      if (reason === null) return;
+      return this.run(() => this.api.post(`/api/cycles/${id}/phases/${p.code}/open`, { reason }), 'رُفع طلب فتح المرحلة، وتُفتح عند اعتماده.');
+    }
+    return this.run(() => this.api.post(`/api/cycles/${id}/phases/${p.code}/close`), 'أُغلقت المرحلة.');
   }
   launch() {
-    if (!confirm('بعد الإطلاق تُقفل الإعدادات ويُفتح التخطيط ويُبلَّغ المشمولون. هل تتابع؟')) return;
+    const reason = prompt('يُرفع طلب الإطلاق للمدير التنفيذي للموارد البشرية؛ وعند اعتماده تُقفل الإعدادات ويُفتح التخطيط ويُبلَّغ المشمولون. اكتب سبب الطلب أو مرجعه:');
+    if (reason === null) return;
     const id = this.s.cycleId();
-    return this.run(() => this.api.post(`/api/cycles/${id}/launch`), 'أُطلقت الدورة وفُتح التخطيط.');
+    return this.run(() => this.api.post(`/api/cycles/${id}/launch`, { reason }), 'رُفع طلب الإطلاق، ويُطلق عند اعتماده.');
   }
 
   async kpiFile(ev: Event) {

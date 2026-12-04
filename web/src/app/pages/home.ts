@@ -40,6 +40,17 @@ import { STATE_BADGE, State, fmtDate } from '../core/state';
     <div><button class="btn" (click)="s.go('team')">عرض الفريق</button></div>
   }
 
+  @if (approvals().length) {
+    <article class="card">
+      <header><h2>طلبات بانتظار اعتمادك</h2></header>
+      <ul class="timeline">@for (q of approvals(); track q.id) {
+        <li><b>{{ q.title }}</b><span>{{ q.requestedByName }} · {{ date(q.requestedAt) }}@if (q.reason) { — {{ q.reason }} }</span>
+          @if (q.canDecide) { <span class="inline"><button class="btn sm primary" (click)="decideCycle(q.id, 'approve')">اعتماد وتنفيذ</button><button class="btn sm" (click)="decideCycle(q.id, 'reject')">رفض</button></span> }
+          @else { <span class="muted">رفعته أنت؛ يعتمده غيرك.</span> }</li>
+      }</ul>
+    </article>
+  }
+
   @if (tasks().length) {
     <article class="card">
       <header><h2>مهامي المعلقة</h2></header>
@@ -61,6 +72,7 @@ export class HomePage {
   readonly mine = signal<{ id: number; state: string; due: string | null } | null | undefined>(undefined);
   readonly team = signal<{ direct: { state: string }[]; nextLevel: { state: string }[] }>({ direct: [], nextLevel: [] });
   readonly tasks = signal<{ id: number; cycleEmployeeId: number; kind: string; title: string; dueDate: string | null; employeeName: string }[]>([]);
+  readonly approvals = signal<{ id: number; title: string; reason: string; requestedByName: string; requestedAt: string; canDecide: boolean }[]>([]);
   readonly date = fmtDate;
   badge(st: string) { return STATE_BADGE[st] ?? ''; }
   waiting() { return this.team().direct.filter(r => r.state === 'awaiting_manager').length; }
@@ -82,6 +94,15 @@ export class HomePage {
     } else this.mine.set(null);
     this.team.set(await this.api.get(`/api/planning/${c}/team`));
     this.tasks.set(await this.api.get('/api/tasks'));
+    if (this.s.has('hr_exec')) this.approvals.set(await this.api.get('/api/cycles/requests/pending'));
+  }
+
+  async decideCycle(rid: number, decision: 'approve' | 'reject') {
+    let note = '';
+    if (decision === 'reject') { note = prompt('سبب الرفض (إلزامي):') ?? ''; if (!note.trim()) return; }
+    else if (!confirm('عند الاعتماد يُنفَّذ الإجراء فوراً ويُبلَّغ المعنيون. هل تتابع؟')) return;
+    try { await this.api.post(`/api/cycles/requests/${rid}/decide`, { decision, note }); this.s.say(decision === 'approve' ? 'اعتُمد الطلب ونُفّذ.' : 'رُفض الطلب وأُبلغ مقدمه.'); await this.load(this.s.cycleId()!); }
+    catch (e) { this.s.fail(e); }
   }
 
   async done(t: { id: number; kind: string }) {

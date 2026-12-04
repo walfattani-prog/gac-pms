@@ -87,4 +87,31 @@ public sealed class Phase6Tests(World w)
         using var zip = new System.IO.Compression.ZipArchive(await res.Content.ReadAsStreamAsync());
         Assert.NotNull(zip.GetEntry("xl/worksheets/sheet1.xml"));
     }
+
+    // قرار 4 ديسمبر 2026: فتح المراحل بطلب من المختص يعتمده المدير التنفيذي للموارد البشرية
+    [Fact]
+    public async Task Phase_opening_needs_hr_exec_approval()
+    {
+        var url = $"/api/cycles/{w.CycleId}/phases/checkin1/open";
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Send(HttpMethod.Post, url, w.Tokens["F1"], new { reason = "x" })).Status);
+        var (s1, b1) = await w.Send(HttpMethod.Post, url, w.Tokens["H1"], new { reason = "بدء المراجعة الأولى" });
+        Assert.Equal(HttpStatusCode.Accepted, s1);
+        var rid = b1.GetProperty("requestId").GetInt32();
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Send(HttpMethod.Post, url, w.Tokens["H1"], new { reason = "مكرر" })).Status);
+        Assert.Contains((await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens["R1"])).Body.EnumerateArray(), n => n.GetProperty("code").GetString() == "NT-CYR");
+        // المختص لا يعتمد، والرفض يتطلب سبباً
+        Assert.Equal(HttpStatusCode.Forbidden, (await w.Send(HttpMethod.Post, $"/api/cycles/requests/{rid}/decide", w.Tokens["H1"], new { decision = "approve" })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Send(HttpMethod.Post, $"/api/cycles/requests/{rid}/decide", w.Tokens["R1"], new { decision = "reject", note = "" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await w.Send(HttpMethod.Post, $"/api/cycles/requests/{rid}/decide", w.Tokens["R1"], new { decision = "reject", note = "بعد اكتمال التخطيط" })).Status);
+        Assert.Contains((await w.Send(HttpMethod.Get, "/api/notifications", w.Tokens["H1"])).Body.EnumerateArray(), n => n.GetProperty("code").GetString() == "NT-CYD");
+
+        var (s2, b2) = await w.Send(HttpMethod.Post, url, w.Tokens["H1"], new { reason = "اكتمل التخطيط" });
+        Assert.Equal(HttpStatusCode.Accepted, s2);
+        var (a, ab) = await w.Send(HttpMethod.Post, $"/api/cycles/requests/{b2.GetProperty("requestId").GetInt32()}/decide", w.Tokens["R1"], new { decision = "approve" });
+        Assert.True(a == HttpStatusCode.OK, ab.ToString());
+        var (_, list) = await w.Send(HttpMethod.Get, $"/api/cycles/{w.CycleId}/requests", w.Tokens["H1"]);
+        Assert.Contains(list.EnumerateArray(), r => r.GetProperty("phaseCode").GetString() == "checkin1" && r.GetProperty("state").GetString() == "approved");
+        Assert.Equal(HttpStatusCode.BadRequest, (await w.Send(HttpMethod.Post, url, w.Tokens["H1"], new { reason = "مفتوحة" })).Status);
+        await w.Send(HttpMethod.Post, $"/api/cycles/{w.CycleId}/phases/checkin1/close", w.Admin);
+    }
 }

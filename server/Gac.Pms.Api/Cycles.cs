@@ -353,48 +353,23 @@ UPDATE dbo.Cycles SET StartDate = @StartDate, EndDate = @EndDate WHERE Id = @id;
         });
 
         // الإطلاق وفتح التخطيط (PR-01 الخطوة 10، BR-LCH-01)
-        api.MapPost("/cycles/{id:int}/launch", async (HttpContext ctx, int id) =>
-        {
-            await using var db = await Open();
-            var me = await Me(ctx, db, Config);
-            await using var tx = (SqlTransaction)await db.BeginTransactionAsync(IsolationLevel.Serializable);
-            var c = await Cycle(db, id, tx);
-            if (c.Status != "draft") throw Bad("الدورة مطلقة سابقاً.");
-            var problems = new List<string>();
-            var sums = await db.QueryAsync<(string LevelCode, decimal Total)>("SELECT LevelCode, SUM(Weight) FROM dbo.LevelElements WHERE CycleId = @id GROUP BY LevelCode", new { id }, tx);
-            problems.AddRange(sums.Where(s => s.Total != 100m).Select(s => $"مجموع أوزان المستوى {s.LevelCode} {s.Total:0.##}% وليس 100%."));
-            if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.CycleEmployees WHERE CycleId = @id", new { id }, tx) == 0) await Sync(db, tx, c);
-            var bad = (await db.QueryAsync<(string FullName, string? LevelCode, int? ManagerId)>(@"SELECT e.FullName, r.LevelCode, r.ManagerId FROM dbo.CycleEmployees r JOIN dbo.Employees e ON e.Id = r.EmployeeId
- WHERE r.CycleId = @id AND r.IsIncluded = 1 AND r.[State] <> 'not_required' AND (r.LevelCode IS NULL OR r.ManagerId IS NULL)", new { id }, tx)).ToList();
-            problems.AddRange(bad.Select(b => b.LevelCode is null ? $"{b.FullName}: لم يُحدَّد المستوى الوظيفي." : $"{b.FullName}: لا يوجد مدير مباشر."));
-            if (problems.Count > 0) throw new ApiException(422, "لا يمكن الإطلاق قبل معالجة ما يلي: " + string.Join(" ", problems.Take(20)) + (problems.Count > 20 ? $" و{problems.Count - 20} غيرها." : ""));
-            var now = AppClock.UtcNow;
-            await db.ExecuteAsync("UPDATE dbo.Cycles SET [Status] = 'open', LaunchedAt = @now, LaunchedBy = @u WHERE Id = @id; UPDATE dbo.CyclePhases SET IsOpen = 1 WHERE CycleId = @id AND Code = 'planning';",
-                new { id, now, u = me.UserId }, tx);
-            var closes = await db.ExecuteScalarAsync<DateTime>("SELECT ClosesOn FROM dbo.CyclePhases WHERE CycleId = @id AND Code = 'planning'", new { id }, tx);
-            var records = await db.QueryAsync<RecordRow>(Planning.RecordSelect + " WHERE CycleId = @id AND IsIncluded = 1 AND [State] = 'not_started'", new { id }, tx);
-            foreach (var r in records)
-                await Notify.Send(db, tx, "NT-01", r.EmployeeId, r.Id, new() { ["cycle"] = c.Name, ["due"] = (r.PlanDueDate ?? closes).ToString("yyyy-MM-dd") }, $"open-{r.Id}");
-            await Audit(db, tx, me, "إطلاق الدورة وفتح التخطيط", "cycle", id, c.Name);
-            await tx.CommitAsync();
-            return Results.NoContent();
-        });
+        // الإطلاق وفتح المراحل بمسار اعتماد (قرار 4 ديسمبر 2026): المختص يرفع الطلب، والمدير التنفيذي للموارد البشرية يعتمده — انظر CycleApprovals
+        api.MapPost("/cycles/{id:int}/launch", (HttpContext ctx, int id, ReasonReq? r) => CycleApprovals.Request(ctx, id, "launch", null, r?.Reason));
 
-        // فتح مرحلة التخطيط أو إغلاقها يدوياً
-        api.MapPost("/cycles/{id:int}/phases/{code}/{op}", async (HttpContext ctx, int id, string code, string op) =>
+        // فتح مرحلة بطلب يُعتمد، وإغلاقها مباشرة
+        api.MapPost("/cycles/{id:int}/phases/{code}/{op}", async (HttpContext ctx, int id, string code, string op, ReasonReq? r) =>
         {
+            if (op == "open") return await CycleApprovals.Request(ctx, id, "open", code, r?.Reason);
+            if (op != "close") throw NotFound("الإجراء غير معروف.");
             await using var db = await Open();
             var me = await Me(ctx, db, Config);
-            if (op is not ("open" or "close")) throw NotFound("الإجراء غير معروف.");
             await using var tx = (SqlTransaction)await db.BeginTransactionAsync();
             var c = await Cycle(db, id, tx);
             if (c.Status != "open") throw Bad("الدورة غير مطلقة.");
-            if (await db.ExecuteAsync("UPDATE dbo.CyclePhases SET IsOpen = @o WHERE CycleId = @id AND Code = @code", new { o = op == "open", id, code }, tx) == 0) throw NotFound("المرحلة غير موجودة.");
-            await Audit(db, tx, me, op == "open" ? "فتح مرحلة" : "إغلاق مرحلة", "cycle", id, code);
-            if (op == "open" && code == "midyear") await Midyear.Announce(db, tx, id); // US-13
-            if (op == "open" && code == "yearend") await Yearend.Announce(db, tx, id);
+            if (await db.ExecuteAsync("UPDATE dbo.CyclePhases SET IsOpen = 0 WHERE CycleId = @id AND Code = @code", new { id, code }, tx) == 0) throw NotFound("المرحلة غير موجودة.");
+            await Audit(db, tx, me, "إغلاق مرحلة", "cycle", id, code);
             await tx.CommitAsync();
-            return Results.NoContent();
+            return (IResult)Results.NoContent();
         });
 
         // تمديد مهلة التخطيط لموظفين أو لإدارة تنفيذية (BR-WF-03، BR-CFG-11)
@@ -413,6 +388,51 @@ UPDATE dbo.Cycles SET StartDate = @StartDate, EndDate = @EndDate WHERE Id = @id;
             await tx.CommitAsync();
             return Results.Ok(new { records = n });
         });
+    }
+
+    /// <summary>موانع الإطلاق: أوزان المستويات 100%، ولكل مشمول مستوى ومدير مباشر.</summary>
+    public static async Task<List<string>> LaunchProblems(SqlConnection db, IDbTransaction tx, int id)
+    {
+        var c = await Cycle(db, id, tx);
+        if (c.Status != "draft") return ["الدورة مطلقة سابقاً."];
+        var problems = new List<string>();
+        var sums = await db.QueryAsync<(string LevelCode, decimal Total)>("SELECT LevelCode, SUM(Weight) FROM dbo.LevelElements WHERE CycleId = @id GROUP BY LevelCode", new { id }, tx);
+        problems.AddRange(sums.Where(x => x.Total != 100m).Select(x => $"مجموع أوزان المستوى {x.LevelCode} {x.Total:0.##}% وليس 100%."));
+        if (await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM dbo.CycleEmployees WHERE CycleId = @id", new { id }, tx) == 0) await Sync(db, tx, c);
+        var bad = (await db.QueryAsync<(string FullName, string? LevelCode, int? ManagerId)>(@"SELECT e.FullName, r.LevelCode, r.ManagerId FROM dbo.CycleEmployees r JOIN dbo.Employees e ON e.Id = r.EmployeeId
+ WHERE r.CycleId = @id AND r.IsIncluded = 1 AND r.[State] <> 'not_required' AND (r.LevelCode IS NULL OR r.ManagerId IS NULL)", new { id }, tx)).ToList();
+        problems.AddRange(bad.Select(b => b.LevelCode is null ? $"{b.FullName}: لم يُحدَّد المستوى الوظيفي." : $"{b.FullName}: لا يوجد مدير مباشر."));
+        return problems;
+    }
+
+    public static ApiException LaunchBlocked(List<string> problems) =>
+        new(422, "لا يمكن الإطلاق قبل معالجة ما يلي: " + string.Join(" ", problems.Take(20)) + (problems.Count > 20 ? $" و{problems.Count - 20} غيرها." : ""));
+
+    /// <summary>تنفيذ الإطلاق بعد الاعتماد: فتح التخطيط وإبلاغ الموظفين.</summary>
+    public static async Task Launch(SqlConnection db, IDbTransaction tx, Session me, int id)
+    {
+        var problems = await LaunchProblems(db, tx, id);
+        if (problems.Count > 0) throw LaunchBlocked(problems);
+        var c = await Cycle(db, id, tx);
+        var now = AppClock.UtcNow;
+        await db.ExecuteAsync("UPDATE dbo.Cycles SET [Status] = 'open', LaunchedAt = @now, LaunchedBy = @u WHERE Id = @id; UPDATE dbo.CyclePhases SET IsOpen = 1 WHERE CycleId = @id AND Code = 'planning';",
+            new { id, now, u = me.UserId }, tx);
+        var closes = await db.ExecuteScalarAsync<DateTime>("SELECT ClosesOn FROM dbo.CyclePhases WHERE CycleId = @id AND Code = 'planning'", new { id }, tx);
+        var records = await db.QueryAsync<RecordRow>(Planning.RecordSelect + " WHERE CycleId = @id AND IsIncluded = 1 AND [State] = 'not_started'", new { id }, tx);
+        foreach (var r in records)
+            await Notify.Send(db, tx, "NT-01", r.EmployeeId, r.Id, new() { ["cycle"] = c.Name, ["due"] = (r.PlanDueDate ?? closes).ToString("yyyy-MM-dd") }, $"open-{r.Id}");
+        await Audit(db, tx, me, "إطلاق الدورة وفتح التخطيط", "cycle", id, c.Name);
+    }
+
+    /// <summary>تنفيذ فتح المرحلة بعد الاعتماد، مع إعلان المراجعة نصف السنوية وتقييم نهاية العام.</summary>
+    public static async Task OpenPhase(SqlConnection db, IDbTransaction tx, Session me, int id, string code)
+    {
+        var c = await Cycle(db, id, tx);
+        if (c.Status != "open") throw Bad("الدورة غير مطلقة.");
+        if (await db.ExecuteAsync("UPDATE dbo.CyclePhases SET IsOpen = 1 WHERE CycleId = @id AND Code = @code", new { id, code }, tx) == 0) throw NotFound("المرحلة غير موجودة.");
+        await Audit(db, tx, me, "فتح مرحلة", "cycle", id, code);
+        if (code == "midyear") await Midyear.Announce(db, tx, id); // US-13
+        if (code == "yearend") await Yearend.Announce(db, tx, id);
     }
 
     private static async Task<CycleRow> Cycle(SqlConnection db, int id, IDbTransaction? tx = null) =>

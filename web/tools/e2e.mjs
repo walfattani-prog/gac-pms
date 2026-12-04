@@ -22,7 +22,10 @@ const admin = await token(...ADMIN);
 const cycles = await api(admin, 'GET', '/api/cycles');
 const cycle = cycles.find(c => c.year === 2027);
 await api(admin, 'POST', `/api/cycles/${cycle.id}/sync`);
-await api(admin, 'POST', `/api/cycles/${cycle.id}/launch`);
+// الإطلاق وفتح المراحل بطلب من مدير النظام يعتمده المدير التنفيذي للموارد البشرية
+const hrExec = await token('h001@demo.gac', DEMO);
+const approved = async (path) => { const r = await api(admin, 'POST', path, { reason: 'e2e' }); await api(hrExec, 'POST', `/api/cycles/requests/${r.requestId}/decide`, { decision: 'approve' }); };
+await approved(`/api/cycles/${cycle.id}/launch`);
 
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ locale: 'ar-SA', viewport: { width: 1360, height: 900 } });
@@ -127,7 +130,7 @@ const f2 = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/r
 if (f2.record.planVersion !== 2 || f2.versions[0].kind !== 'direct') fail('expected version 2 from a direct change');
 
 // المرحلة الثالثة: فتح المراجعة نصف السنوية، فيوثّقها المشرف من الواجهة، ويطّلع الموظف ويؤكد
-await api(admin, 'POST', `/api/cycles/${cycle.id}/phases/midyear/open`);
+await approved(`/api/cycles/${cycle.id}/phases/midyear/open`);
 await login('t003@demo.gac', DEMO);
 await page.goto(URL + '/#/plan/' + recordId);
 const my = page.locator('#midyear');
@@ -150,7 +153,7 @@ const f3 = await api(await token('t005@demo.gac', DEMO), 'GET', `/api/planning/r
 if (f3.midyear.state !== 'acknowledged' || f3.midyear.overallPrelim !== null) fail('midyear: expected acknowledged and hidden overall rating');
 
 // المرحلة الرابعة: فتح تقييم نهاية العام؛ الموظف يقدّم تقييمه الذاتي، والمشرف يقيّم من الواجهة، ومدير المدير يعتمد
-await api(admin, 'POST', `/api/cycles/${cycle.id}/phases/yearend/open`);
+await approved(`/api/cycles/${cycle.id}/phases/yearend/open`);
 await login('t005@demo.gac', DEMO);
 await page.goto(URL + '/#/plan/' + recordId);
 await page.locator('#yearend').getByRole('button', { name: 'تقديم التقييم الذاتي' }).click();
